@@ -1,0 +1,23 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+labenv/
+
+# PyCharm (paylaşılan run konfigürasyonları .run/ içinde)
+.idea/
+
+# Model ağırlıkları ilk çalıştırmada indirilir
+*.pt
+*.onnx
+
+# Çalışma çıktıları
+logs/
+runs/
+data/*
+!data/.gitkeep
+
+# OS
+.DS_Store
+Thumbs.db
