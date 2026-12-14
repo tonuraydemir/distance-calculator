@@ -19,8 +19,11 @@ Run examples
 from __future__ import annotations
 
 import argparse
+import sys
 import time
 from pathlib import Path
+
+import venv_bootstrap  # noqa: F401  (global Python ile başlatılırsa .venv ile yeniden başlatır)
 
 import cv2
 
@@ -55,10 +58,18 @@ def parse_args():
 def open_source(source: str):
     # Sayı verilirse webcam, aksi halde dosya yolu
     if source.isdigit():
-        cap = cv2.VideoCapture(int(source), cv2.CAP_DSHOW) if hasattr(cv2, "CAP_DSHOW") else cv2.VideoCapture(int(source))
-        if not cap.isOpened():
-            cap = cv2.VideoCapture(int(source))
-        return cap, True
+        print(f"Opening camera {source} ...")
+        # Windows'ta MSMF ~1 sn'de açılıyor; DSHOW bu bilgisayarda ~14 sn sürüyor, yedek olarak kalsın
+        backends = [cv2.CAP_MSMF, cv2.CAP_DSHOW] if sys.platform == "win32" else [cv2.CAP_ANY]
+        for backend in backends:
+            cap = cv2.VideoCapture(int(source), backend)
+            # İlk kareler boş gelebilir, birkaç kez dene
+            if cap.isOpened() and any(cap.read()[0] for _ in range(10)):
+                print(f"Camera {source} opened ({cap.getBackendName()}).")
+                return cap, True
+            cap.release()
+        raise RuntimeError(f"Camera {source} could not be opened. Is it used by another app "
+                           f"(Teams, Zoom...) or blocked in Windows privacy settings?")
     path = Path(source)
     if not path.is_absolute():
         path = PROJECT_ROOT / path

@@ -22,6 +22,8 @@ from __future__ import annotations
 import argparse
 from pathlib import Path
 
+import venv_bootstrap  # noqa: F401  (global Python ile başlatılırsa .venv ile yeniden başlatır)
+
 import cv2
 
 from distance_calculator.config import CALIBRATION_FILE, PROJECT_ROOT, Calibration
