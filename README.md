@@ -17,9 +17,11 @@ which objects approach the camera, how close they get and the path they follow.
 ## How it works
 
 1. **Detection + tracking** – YOLO finds objects, ByteTrack (`config/tracker.yaml`) keeps a stable id per object.
-   The model is **YOLOE**, an open-vocabulary YOLO: it detects the names listed in `config/classes.txt`
-   (pen, glasses, keys, remote control ... which the 80 COCO classes do not have). Add a line there to teach it a
-   new object, no training needed. `yoloe-11m` is used on an NVIDIA GPU when it is fast (laptop GPUs slow down on
+   The model is **YOLOE**, an open-vocabulary YOLO, in one of two modes (toolbar "Objects", or `--vocab`):
+   * **Any object** (default): the prompt-free model knows about 4,600 object names (pen, receipt, credit card, keys ...).
+     Room / wall / body-part / clothing tags and boxes covering most of the frame are dropped, and synonyms are merged
+     (man, woman → person; smartphone → cell phone), see `config/label_map.json`.
+   * **My list**: only the names in `config/classes.txt`. Add a line there to teach it a new object, no training needed. `yoloe-11m` is used on an NVIDIA GPU when it is fast (laptop GPUs slow down on
    battery), otherwise `yoloe-11s` on the CPU. Class-agnostic NMS gives one class per object. If the tracker loses an object
    and gives it a new id, it is linked back to its old row (same class, same place, within a few seconds).
    **Hands** are found with MediaPipe Hand Landmarker (COCO has no hand class); YOLO boxes that are only a hand

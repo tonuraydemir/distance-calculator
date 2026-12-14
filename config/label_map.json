@@ -1,0 +1,23 @@
+{
+  "_comment": "Used with the prompt-free YOLOE model (about 4585 object names). synonyms: merge names into one class. ignore: regular expressions for names that are not objects (rooms, walls, body parts, clothes). Sahne/vücut parçası etiketleri listede kalabalık yapmasın diye elenir.",
+  "synonyms": {
+    "man": "person", "woman": "person", "boy": "person", "girl": "person", "child": "person",
+    "baby": "person", "people": "person", "guy": "person", "lady": "person", "gentleman": "person",
+    "student": "person", "businessman": "person", "officer": "person",
+    "smartphone": "cell phone", "mobile phone": "cell phone", "phone": "cell phone", "iphone": "cell phone",
+    "television remote": "remote control", "remote": "remote control",
+    "ballpoint pen": "pen", "fountain pen": "pen",
+    "eyeglasses": "glasses", "sunglasses": "glasses", "spectacles": "glasses",
+    "water bottle": "bottle", "plastic bottle": "bottle",
+    "coffee cup": "cup", "coffee mug": "mug",
+    "notebook computer": "laptop", "laptop computer": "laptop",
+    "computer keyboard": "keyboard", "computer mouse": "mouse"
+  },
+  "ignore": [
+    "\\broom\\b", "interior", "\\bwall\\b(?! (clock|lamp|light))", "wallpaper", "\\bfloor\\b(?! (fan|lamp))",
+    "flooring", "^ceiling$", "carpet", "\\brug\\b", "\\bmat\\b", "curtain", "scenery", "\\bhouse\\b", "building",
+    "corridor", "hallway", "home decor", "interior design", "\\boffice\\b$", "\\bdesk\\b$", "^space$",
+    "^(face|hand|arm|finger|thumb|beard|hair|head|eye|mouth|nose|lip|ear|neck|skin|chin|eyebrow|forehead|moustache|mustache|selfie|portrait|smile)$",
+    "^(t-shirt|shirt|clothing|sleeve|jacket|hoodie|sweater|top|collar|dress|coat)$"
+  ]
+}

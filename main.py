@@ -37,7 +37,9 @@ def parse_args():
     p = argparse.ArgumentParser(description="Object distance calculator (YOLO + OpenCV)")
     p.add_argument("--source", default="0", help="webcam index, video file or image path")
     p.add_argument("--model", default="auto", help="Ultralytics model, e.g. yolo11s.pt; auto = yolo11m on GPU, yolo11s on CPU")
-    p.add_argument("--conf", type=float, default=0.35, help="detection confidence threshold")
+    p.add_argument("--conf", type=float, default=0.30, help="detection confidence threshold")
+    p.add_argument("--vocab", choices=["anything", "list"], default="anything",
+                   help="anything: ~4600 object names (prompt-free YOLOE); list: only config/classes.txt")
     p.add_argument("--classes", nargs="*", help="only track these class names, e.g. person car")
     p.add_argument("--select", nargs=2, type=int, metavar=("ID1", "ID2"),
                    help="track ids to select at start (instead of clicking)")
@@ -54,7 +56,7 @@ def main():
     args = parse_args()
     proc = FrameProcessor(args.model, conf=args.conf, classes=args.classes, device=args.device,
                           calibration_file=Path(args.calibration), logs_dir=Path(args.logs),
-                          select=args.select)
+                          select=args.select, vocabulary=args.vocab)
     cap, is_live = open_source(args.source)
     fps_src = source_fps(cap)
 

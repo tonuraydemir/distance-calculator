@@ -104,8 +104,10 @@ class VideoWorker(QObject):
     failed = Signal(str)
     finished = Signal(str)                         # log klasörü
 
-    def __init__(self, source: str, model: str, conf: float, show_trails: bool = True):
+    def __init__(self, source: str, model: str, conf: float, show_trails: bool = True,
+                 vocabulary: str = "anything"):
         super().__init__()
+        self.vocabulary = vocabulary
         self.show_trails = show_trails
         self.source = source
         self.model = model
@@ -121,7 +123,7 @@ class VideoWorker(QObject):
         log_dir = ""
         cap = None
         try:
-            self.processor = FrameProcessor(self.model, conf=self.conf)
+            self.processor = FrameProcessor(self.model, conf=self.conf, vocabulary=self.vocabulary)
             self.processor.logger.on_event = self.event.emit
             self.processor.show_trails = self.show_trails
             cap, is_live = open_source(self.source)
@@ -243,6 +245,11 @@ class Dashboard(QMainWindow):
             self.source_box.setCurrentIndex(1)
         self.source_box.activated.connect(self._on_source_chosen)
         bar.addWidget(self.source_box)
+        bar.addWidget(QLabel("Objects"))
+        # Any object: ~4600 isim tanıyan model; My list: sadece config/classes.txt (daha hızlı karar, daha az etiket)
+        self.vocab_box = QComboBox()
+        self.vocab_box.addItems(["Any object", "My list (classes.txt)"])
+        bar.addWidget(self.vocab_box)
         self.act_start = QAction("▶  Start", self, triggered=self.start)
         self.act_stop = QAction("■  Stop", self, triggered=self.stop)
         self.act_clear = QAction("Clear selection", self, triggered=self.clear_selection)
@@ -353,7 +360,8 @@ class Dashboard(QMainWindow):
         self.events.clear()
         self.thread = QThread(self)
         self.worker = VideoWorker(self._current_source(), self.model, self.conf,
-                                  show_trails=self.act_trails.isChecked())
+                                  show_trails=self.act_trails.isChecked(),
+                                  vocabulary="anything" if self.vocab_box.currentIndex() == 0 else "list")
         self.worker.moveToThread(self.thread)
         self.thread.started.connect(self.worker.run)
         self.worker.frame_ready.connect(self._on_frame)
@@ -366,6 +374,7 @@ class Dashboard(QMainWindow):
         self.act_start.setEnabled(False)
         self.act_stop.setEnabled(True)
         self.source_box.setEnabled(False)
+        self.vocab_box.setEnabled(False)
         self.status.showMessage("Loading the model and opening the source ...")
 
     def stop(self):
@@ -386,6 +395,7 @@ class Dashboard(QMainWindow):
         self.act_start.setEnabled(True)
         self.act_stop.setEnabled(False)
         self.source_box.setEnabled(True)
+        self.vocab_box.setEnabled(True)
         self.status.showMessage(f"Stopped. Logs saved to {log_dir}" if log_dir else "Stopped.")
 
     @Slot(str)
@@ -504,7 +514,7 @@ def main():
     p = argparse.ArgumentParser(description="Distance Calculator dashboard")
     p.add_argument("--source", default="0", help="webcam index or video file")
     p.add_argument("--model", default="auto", help="auto = yolo11m on GPU, yolo11s on CPU")
-    p.add_argument("--conf", type=float, default=0.35)
+    p.add_argument("--conf", type=float, default=0.30)
     p.add_argument("--autostart", action="store_true", help="start immediately")
     args = p.parse_args()
 

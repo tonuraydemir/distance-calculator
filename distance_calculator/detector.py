@@ -21,6 +21,35 @@ YUNET_URL = ("https://github.com/opencv/opencv_zoo/raw/main/models/"
              "face_detection_yunet/face_detection_yunet_2023mar.onnx")
 
 
+class LabelMap:
+    """Synonyms and ignored names for the prompt-free model (config/label_map.json)."""
+
+    def __init__(self, synonyms: Dict[str, str], ignore: Sequence[str]):
+        import re
+
+        self.synonyms = synonyms
+        self.ignore = [re.compile(p) for p in ignore]
+
+    @classmethod
+    def load(cls) -> "LabelMap":
+        import json
+
+        path = CONFIG_DIR / "label_map.json"
+        data = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+        return cls(data.get("synonyms", {}), data.get("ignore", []))
+
+    def name(self, raw: str) -> str:
+        return self.synonyms.get(raw, raw)
+
+    def skip(self, name: str, box, frame_shape) -> bool:
+        if any(p.search(name) for p in self.ignore):
+            return True
+        # Karenin yarısından büyük, kişi olmayan kutu genelde arka plan/sahne etiketidir
+        h, w = frame_shape[:2]
+        area = (box[2] - box[0]) * (box[3] - box[1])
+        return name != "person" and area > 0.5 * w * h
+
+
 def load_vocabulary() -> List[str]:
     """Class names for the open-vocabulary model (config/classes.txt)."""
     path = CONFIG_DIR / "classes.txt"
@@ -68,23 +97,24 @@ class ObjectTracker:
     def __init__(self, model_path: str = "auto", conf: float = 0.35,
                  classes: Optional[Sequence[str]] = None,
                  tracker: str = str(CONFIG_DIR / "tracker.yaml"),
-                 device: Optional[str] = None, imgsz: Optional[int] = None, hands: bool = True):
+                 device: Optional[str] = None, imgsz: Optional[int] = None, hands: bool = True,
+                 vocabulary: str = "anything"):
         import torch
         from ultralytics import YOLO  # ağır import, sadece gerektiğinde
 
-        vocabulary = load_vocabulary()
+        class_list = load_vocabulary()
 
         def load(name):
             # Ağırlık dosyası her zaman proje klasöründe aransın/indirilsin (çalışma dizininden bağımsız)
             model = YOLO(name if Path(name).is_absolute() else str(PROJECT_ROOT / name))
-            if Path(name).name.startswith("yoloe"):
+            if Path(name).name.startswith("yoloe") and "-pf" not in Path(name).name:
                 # Açık sözlüklü model: config/classes.txt'deki isimleri metin olarak tanır (kalem dahil)
-                model.set_classes(vocabulary, model.get_text_pe(vocabulary))
+                model.set_classes(class_list, model.get_text_pe(class_list))
             return model
 
         gpu = torch.cuda.is_available()
         if model_path == "auto":
-            model_path, device, imgsz = self._choose_setup(load, gpu, device, imgsz)
+            model_path, device, imgsz = self._choose_setup(load, gpu, device, imgsz, vocabulary)
         else:
             device = device if device is not None else (0 if gpu else "cpu")
         self.imgsz = imgsz or 640
@@ -107,6 +137,7 @@ class ObjectTracker:
             self.class_ids = [lookup[c] for c in classes]
         self.face_detector = load_face_detector()
         self.length_classes = load_length_classes()
+        self.label_map = LabelMap.load()
         self.hands = None
         if hands and (classes is None or "hand" in classes):
             from .hands import HandDetector
@@ -114,7 +145,7 @@ class ObjectTracker:
             self.hands = HandDetector()
 
     @staticmethod
-    def _choose_setup(load, gpu: bool, device, imgsz):
+    def _choose_setup(load, gpu: bool, device, imgsz, vocabulary: str = "anything"):
         """Pick model, device and input size for this computer.
 
         YOLOE is an open-vocabulary YOLO: it detects the class names written in
@@ -137,10 +168,10 @@ class ObjectTracker:
             per_frame = (time.perf_counter() - start) / 3
             print(f"GPU test: yoloe-11m {per_frame * 1000:.0f} ms per frame")
             if per_frame < 0.08:
-                return "yoloe-11m-seg.pt", 0, imgsz or 640
+                return ("yoloe-11m-seg-pf.pt" if vocabulary == "anything" else "yoloe-11m-seg.pt"), 0, imgsz or 640
             print("GPU is slow right now (on battery?), using the CPU. Plug in the charger for the bigger model.")
         # CPU: yoloe-11s, 544 giriş boyutuyla ~4-5 FPS
-        return "yoloe-11s-seg.pt", "cpu", imgsz or 544
+        return ("yoloe-11s-seg-pf.pt" if vocabulary == "anything" else "yoloe-11s-seg.pt"), "cpu", imgsz or 544
 
     def find_face(self, frame, box) -> Optional[Tuple[int, int, int, int]]:
         """Largest face in the upper part of a person box (frame coordinates, xywh)."""
@@ -212,7 +243,9 @@ class ObjectTracker:
             return detections
         for xyxy, tid, cls, conf in zip(boxes.xyxy.tolist(), boxes.id.int().tolist(),
                                         boxes.cls.int().tolist(), boxes.conf.tolist()):
-            name = self.names[cls]
+            name = self.label_map.name(self.names[cls])
+            if self.label_map.skip(name, xyxy, frame.shape):
+                continue  # sahne / vücut parçası / tüm kareyi kaplayan arka plan
             if name != "person" and hand_boxes:
                 from .hands import is_hand_confusion
 

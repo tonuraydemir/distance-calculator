@@ -2,9 +2,9 @@
 # Kimlik değişimini azaltmak için: kayıp izler daha uzun tutulur (laptop CPU'da ~7 FPS),
 # düşük güvenli kutular da eşleştirmede kullanılır, yeni iz açmak için güven eşiği daha yüksek.
 tracker_type: bytetrack
-track_high_thresh: 0.35   # first-stage match threshold (= the app's --conf)
+track_high_thresh: 0.25   # first-stage match threshold
 track_low_thresh: 0.10    # second stage: weak detections can still continue an existing track
-new_track_thresh: 0.45    # a NEW id needs a confident detection
+new_track_thresh: 0.35    # a NEW id needs a fairly confident detection
 track_buffer: 90          # frames a lost track is kept (about 12 s at 7 FPS)
 match_thresh: 0.85        # IoU-cost threshold for association
 fuse_score: True
