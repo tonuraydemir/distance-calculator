@@ -116,5 +116,5 @@ distance-calculator/
 ## Team
 
 * Taha Onur Aydemir
-* _(teammate)_
-* _(teammate)_
+* Oğuz Yavuz Birsen
+* Taylan Taşkın
