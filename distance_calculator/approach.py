@@ -42,6 +42,7 @@ class TrackRecord:
     state: str = UNKNOWN
     approach_events: int = 0
     last_seen_frame: int = 0
+    last_event_time: float = -1e9
     _recent: Deque[float] = field(default_factory=lambda: deque(maxlen=5))
     _class_votes: Counter = field(default_factory=Counter)
 
@@ -118,25 +119,45 @@ class ApproachMonitor:
     area_threshold   relative box-area growth per second used when the class size is unknown
     window           number of recent samples used for the trend
     max_missing      frames a track may be invisible before it is closed and logged
+    relink_seconds   a new tracker id that appears within this time near a lost object of the
+                     same class is treated as the same object (one row instead of duplicates)
     """
 
     def __init__(self, logger: "SessionLogger", speed_threshold: float = 0.15,
-                 area_threshold: float = 0.10, window: int = 15, max_missing: int = 30):
+                 area_threshold: float = 0.10, window: int = 15, max_missing: int = 90,
+                 relink_seconds: float = 6.0, relink_radius: float = 1.0):
         self.logger = logger
         self.speed_threshold = speed_threshold
         self.area_threshold = area_threshold
         self.window = window
         self.max_missing = max_missing
+        self.relink_seconds = relink_seconds
+        self.relink_radius = relink_radius
+        self.current_frame = 0
+        self.alias: Dict[int, int] = {}  # takipçinin yeni id'si -> nesnenin ilk (kalıcı) id'si
         self.active: Dict[int, TrackRecord] = {}
         self.finished: List[TrackRecord] = []  # kameradan çıkmış nesneler (dashboard listesi için)
 
     def update(self, frame_idx: int, time_s: float, detections: List[dict]) -> None:
-        """detections: dicts with track_id, class_name, box, center, distance_m."""
+        """detections: dicts with track_id, class_name, box, center, distance_m.
+
+        det["track_id"] is replaced by the object's stable id, so drawing and selection
+        keep working with one id per object even when the tracker switched ids.
+        """
+        self.current_frame = frame_idx
+        claimed = set()
         for det in detections:
-            rec = self.active.get(det["track_id"])
+            tid = self.alias.get(det["track_id"], det["track_id"])
+            rec = self.active.get(tid)
             if rec is None:
-                rec = TrackRecord(det["track_id"], det["class_name"])
-                self.active[det["track_id"]] = rec
+                rec = self._relink(det, frame_idx, time_s, claimed)
+                if rec is not None:
+                    self.alias[det["track_id"]] = rec.track_id
+                else:
+                    rec = TrackRecord(det["track_id"], det["class_name"])
+                    self.active[det["track_id"]] = rec
+            det["track_id"] = rec.track_id
+            claimed.add(rec.track_id)
             # YOLO bazen aynı nesneye farklı sınıf verir (bus/truck); en sık görüleni kullan
             rec._class_votes[det["class_name"]] += 1
             rec.class_name = rec._class_votes.most_common(1)[0][0]
@@ -149,6 +170,28 @@ class ApproachMonitor:
         # Uzun süre görünmeyen izleri kapat ve kaydet
         for tid in [t for t, r in self.active.items() if frame_idx - r.last_seen_frame > self.max_missing]:
             self._finish(self.active.pop(tid))
+            self.alias = {k: v for k, v in self.alias.items() if v != tid}
+
+    def _relink(self, det: dict, frame_idx: int, time_s: float, claimed: set) -> Optional[TrackRecord]:
+        """Find the lost object a new tracker id most likely belongs to.
+
+        Candidate: same class, not visible in this frame, lost for at most relink_seconds,
+        last centre closer than relink_radius x (size of the new box).
+        """
+        x1, y1, x2, y2 = det["box"]
+        radius = self.relink_radius * max(x2 - x1, y2 - y1)
+        best, best_dist = None, float("inf")
+        for rec in self.active.values():
+            if rec.track_id in claimed or rec.last_seen_frame >= frame_idx:
+                continue
+            if rec.class_name != det["class_name"] or time_s - rec.last_seen > self.relink_seconds:
+                continue
+            # Kimlik değişimi genelde nesne aynı yerdeyken olur: son konuma yakınlığa bak
+            last = rec.samples[-1].center
+            dist = ((last[0] - det["center"][0]) ** 2 + (last[1] - det["center"][1]) ** 2) ** 0.5
+            if dist <= radius and dist < best_dist:
+                best, best_dist = rec, dist
+        return best
 
     def _classify(self, rec: TrackRecord) -> None:
         recent = rec.samples[-self.window:]
@@ -157,8 +200,13 @@ class ApproachMonitor:
         times = [s.time_s for s in recent]
         if all(s.distance_m is not None for s in recent):
             # Mesafe zamanla azalıyorsa (negatif eğim) nesne kameraya yaklaşıyor
-            slope = linear_slope(times, [s.distance_m for s in recent])
+            dists = [s.distance_m for s in recent]
+            slope = linear_slope(times, dists)
             limit = self.speed_threshold
+            # Yerinde otururken ölçüm gürültüsü "yaklaşıyor" sanılmasın: pencerede gerçekten
+            # en az 15 cm (ya da mesafenin %8'i) yaklaşmış olmalı
+            if dists[0] - dists[-1] < max(0.15, 0.08 * dists[0]) and slope < 0:
+                slope = max(slope, -0.29 * limit) if rec.state != APPROACHING else slope
         else:
             # Gerçek boyutu bilinmeyen sınıflarda kutu alanının büyüme oranına bak
             areas = [(s.box[2] - s.box[0]) * (s.box[3] - s.box[1]) for s in recent]
@@ -176,14 +224,21 @@ class ApproachMonitor:
             new_state = STATIONARY
 
         if new_state == APPROACHING and rec.state != APPROACHING:
-            rec.approach_events += 1
-            self.logger.write_event(rec, recent[-1])
+            # Aynı nesne için 5 sn içinde ikinci olay yazma (tek yaklaşma = tek satır)
+            if recent[-1].time_s - rec.last_event_time >= 5.0:
+                rec.approach_events += 1
+                rec.last_event_time = recent[-1].time_s
+                self.logger.write_event(rec, recent[-1])
         rec.state = new_state
 
     def _finish(self, rec: TrackRecord) -> None:
         self.logger.write_track(rec)
         if len(rec.samples) >= self.logger.min_frames:
             self.finished.append(rec)
+
+    def is_visible(self, rec: TrackRecord) -> bool:
+        """Seen in the last few frames (a lost track stays in `active` for a while)."""
+        return rec.track_id in self.active and self.current_frame - rec.last_seen_frame <= 3
 
     def all_records(self) -> List[TrackRecord]:
         """Finished and active tracks (short false detections left out), oldest first."""

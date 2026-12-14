@@ -49,7 +49,12 @@ def draw_detection(img, det: dict, state: str, selected: bool) -> None:
     cv2.rectangle(img, (x1, y1), (x2, y2), color, 3 if selected else 2)
     label = f"{det['class_name']} #{det['track_id']}"
     if det["distance_m"] is not None:
-        label += f" {det['distance_m']:.1f}m"
+        # Yakında 2 ondalık, uzakta 1 ondalık yeterli
+        label += f" {det['distance_m']:.2f}m" if det["distance_m"] < 2 else f" {det['distance_m']:.1f}m"
+    face = det.get("face")
+    if face is not None:
+        fx, fy, fw, fh = face
+        cv2.rectangle(img, (fx, fy), (fx + fw, fy + fh), (0, 220, 255), 1)
     if state == "APPROACHING":
         label += " ^"
     put_label(img, label, (x1, y1), bg=color)

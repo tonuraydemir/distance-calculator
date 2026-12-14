@@ -91,5 +91,40 @@ class ApproachTests(unittest.TestCase):
         self.assertEqual(self.monitor.active[9].state, APPROACHING)
 
 
+class RelinkTests(unittest.TestCase):
+    def test_new_id_near_lost_object_is_same_row(self):
+        tmp = Path(tempfile.mkdtemp())
+        logger = SessionLogger(tmp)
+        monitor = ApproachMonitor(logger)
+        det = lambda tid, x: {"track_id": tid, "class_name": "person", "box": (x, 100, x + 100, 400),
+                              "center": (x + 50, 250), "distance_m": 2.0}
+        for i in range(10):
+            monitor.update(i, i / 10, [det(1, 100)])
+        # Takipçi 2 kare kaybedip aynı kişiye yeni id (7) veriyor
+        for i in range(12, 20):
+            d = det(7, 110)
+            monitor.update(i, i / 10, [d])
+            self.assertEqual(d["track_id"], 1)   # kalıcı id korunur
+        monitor.close_all()
+        self.assertEqual(len(logger.records), 1)
+        self.assertEqual(logger.records[0]["frames"], 18)
+        # Başka sınıf veya uzaktaki nesne birleştirilmez
+        monitor2 = ApproachMonitor(logger)
+        for i in range(10):
+            monitor2.update(i, i / 10, [det(1, 100)])
+        far = det(8, 600)
+        monitor2.update(12, 1.2, [far])
+        self.assertEqual(far["track_id"], 8)
+        logger.close()
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+class DistanceSourceTests(unittest.TestCase):
+    def test_truncated_box(self):
+        from distance_calculator.detector import is_truncated
+        self.assertEqual(is_truncated((100, 50, 300, 480), 640, 480), (True, False))
+        self.assertEqual(is_truncated((100, 50, 300, 400), 640, 480), (False, False))
+
+
 if __name__ == "__main__":
     unittest.main()

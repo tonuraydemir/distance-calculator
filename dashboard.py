@@ -374,7 +374,7 @@ class Dashboard(QMainWindow):
         self.table.setRowCount(len(records))
         approaching = 0
         for row, rec in enumerate(records):
-            in_view = rec.track_id in monitor.active
+            in_view = monitor.is_visible(rec)
             if in_view and rec.state == "APPROACHING":
                 approaching += 1
             closest, farthest = rec.closest, rec.farthest
