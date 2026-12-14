@@ -32,6 +32,26 @@ which objects approach the camera, how close they get and the path they follow.
    * `paths/<class>_<id>.png` – the path drawn on the frame (green = start, red = end, star = closest point),
    * `annotated.mp4` (with `--save-video`) and `last_frame.png`.
 
+## Dashboard
+
+`dashboard.py` is a desktop dashboard (Qt / PySide6):
+
+* **left** – the live camera view with boxes, trails and the distance between the two selected targets
+  (click a box to select it, right click to clear), with cards for objects in view, objects passed,
+  objects approaching now and the selected pair distance,
+* **right** – a table of every object that passed the camera: id, class, status (approaching / in view / left),
+  **seconds in view**, **minimum and maximum distance** to the camera and whether it approached,
+* **below it** – the list of approach events.
+
+Toolbar: choose the source (webcam 0/1 or a video file), Start / Stop, clear selection, snapshot, open the log folder.
+The same logs as `main.py` are written when you press Stop or close the window.
+
+```powershell
+python dashboard.py               # then press Start
+python dashboard.py --autostart   # opens the webcam immediately
+python dashboard.py --source data/demo_approach.mp4
+```
+
 ## Setup (PyCharm, Windows)
 
 ```powershell
@@ -45,10 +65,15 @@ In PyCharm: **File → Open** the folder, then **Settings → Project → Python
 and choose `.venv\Scripts\python.exe`. Ready-made run configurations are in `.run/`
 (they show up in the run menu at the top right):
 
+* **Dashboard (webcam)** – the desktop dashboard, starts the webcam at once,
 * **Make demo video** – builds `data/demo_approach.mp4` from the Ultralytics sample image (no camera needed),
 * **Distance Calculator (demo video)** – runs on that video and saves the annotated result,
 * **Distance Calculator (webcam)** – live from webcam 0,
 * **Calibrate focal (webcam)** – focal length calibration.
+
+Every script restarts itself with `.venv` if PyCharm starts it with another Python, so the
+run configurations work even when the project interpreter is not set. If the camera view stays grey
+with a camera icon, the laptop's privacy shutter is closed or another app (Teams, Zoom) is using the camera.
 
 The YOLO weights (`yolo11n.pt`, ~5 MB) are downloaded automatically on the first run.
 
@@ -90,9 +115,11 @@ python -m unittest discover tests
 
 ```
 distance-calculator/
-├── main.py                    # main application
+├── dashboard.py               # desktop dashboard (PySide6)
+├── main.py                    # OpenCV window version
 ├── calibrate.py               # calibration tool
 ├── distance_calculator/
+│   ├── pipeline.py            # per-frame processing shared by main.py and dashboard.py
 │   ├── geometry.py            # pixel / pinhole / 3D distance maths
 │   ├── detector.py            # YOLO + ByteTrack wrapper
 │   ├── selection.py           # mouse selection of two targets

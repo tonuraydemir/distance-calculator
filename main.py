@@ -1,6 +1,6 @@
-"""Distance Calculator - main application.
+"""Distance Calculator - OpenCV window version (the desktop dashboard is dashboard.py).
 
-Pipeline per frame
+Pipeline per frame (see distance_calculator/pipeline.py)
   1. YOLO detects objects, ByteTrack gives each one a persistent track id.
   2. Each object's distance to the camera is estimated with the pinhole model
      Z = f * H / h  (f: focal length in px, H: typical real height of the class, h: box height in px).
@@ -19,7 +19,6 @@ Run examples
 from __future__ import annotations
 
 import argparse
-import sys
 import time
 from pathlib import Path
 
@@ -27,13 +26,9 @@ import venv_bootstrap  # noqa: F401  (global Python ile başlatılırsa .venv il
 
 import cv2
 
-from distance_calculator.approach import ApproachMonitor, SessionLogger
-from distance_calculator.config import PROJECT_ROOT, Calibration, load_object_sizes
-from distance_calculator.detector import ObjectTracker
-from distance_calculator.drawing import draw_detection, draw_hud, draw_pair, draw_trail, imwrite
-from distance_calculator.geometry import (physical_distance_3d, physical_distance_plane,
-                                          pixel_distance)
-from distance_calculator.selection import TargetSelector
+from distance_calculator.config import PROJECT_ROOT
+from distance_calculator.drawing import draw_hud, imwrite
+from distance_calculator.pipeline import FrameProcessor, open_source, source_fps
 
 WINDOW = "Distance Calculator"
 
@@ -55,56 +50,25 @@ def parse_args():
     return p.parse_args()
 
 
-def open_source(source: str):
-    # Sayı verilirse webcam, aksi halde dosya yolu
-    if source.isdigit():
-        print(f"Opening camera {source} ...")
-        # Windows'ta MSMF ~1 sn'de açılıyor; DSHOW bu bilgisayarda ~14 sn sürüyor, yedek olarak kalsın
-        backends = [cv2.CAP_MSMF, cv2.CAP_DSHOW] if sys.platform == "win32" else [cv2.CAP_ANY]
-        for backend in backends:
-            cap = cv2.VideoCapture(int(source), backend)
-            # İlk kareler boş gelebilir, birkaç kez dene
-            if cap.isOpened() and any(cap.read()[0] for _ in range(10)):
-                print(f"Camera {source} opened ({cap.getBackendName()}).")
-                return cap, True
-            cap.release()
-        raise RuntimeError(f"Camera {source} could not be opened. Is it used by another app "
-                           f"(Teams, Zoom...) or blocked in Windows privacy settings?")
-    path = Path(source)
-    if not path.is_absolute():
-        path = PROJECT_ROOT / path
-    if not path.exists():
-        raise FileNotFoundError(f"Source not found: {path}")
-    return cv2.VideoCapture(str(path)), False
-
-
 def main():
     args = parse_args()
-    calib = Calibration.load(Path(args.calibration))
-    sizes = load_object_sizes()
-    tracker = ObjectTracker(args.model, conf=args.conf, classes=args.classes, device=args.device)
-    logger = SessionLogger(Path(args.logs))
-    monitor = ApproachMonitor(logger)
-    selector = TargetSelector(args.select)
-
+    proc = FrameProcessor(args.model, conf=args.conf, classes=args.classes, device=args.device,
+                          calibration_file=Path(args.calibration), logs_dir=Path(args.logs),
+                          select=args.select)
     cap, is_live = open_source(args.source)
-    if not cap.isOpened():
-        raise RuntimeError(f"Could not open source: {args.source}")
-    fps_src = cap.get(cv2.CAP_PROP_FPS) or 30.0
-    if fps_src <= 1 or fps_src > 240:
-        fps_src = 30.0
+    fps_src = source_fps(cap)
 
     if not args.no_show:
         cv2.namedWindow(WINDOW, cv2.WINDOW_NORMAL)
-        cv2.setMouseCallback(WINDOW, selector.on_mouse)
+        cv2.setMouseCallback(WINDOW, proc.selector.on_mouse)
 
     writer = None
     frame_idx = 0
     t_start = time.monotonic()
     fps_smooth = 0.0
     paused = False
-    frame = annotated = None
-    print(f"Logging to {logger.dir}")
+    annotated = None
+    print(f"Logging to {proc.logger.dir}")
 
     try:
         while True:
@@ -113,47 +77,19 @@ def main():
                 if not ok:
                     break
                 tic = time.monotonic()
-                h, w = frame.shape[:2]
-                focal = calib.focal_for_width(w)
                 # Canlı kamerada gerçek zaman, videoda kare numarasından zaman
                 t_now = (tic - t_start) if is_live else frame_idx / fps_src
-
-                detections = tracker.track(frame, focal, sizes)
-                selector.set_detections(detections)
-                monitor.update(frame_idx, t_now, detections)
-                logger.last_frame = frame
-
-                annotated = frame.copy()
-                for det in detections:
-                    rec = monitor.active.get(det["track_id"])
-                    if rec is not None:
-                        draw_trail(annotated, rec.path())
-                        det["distance_m"] = rec.smoothed_distance()
-                    state = rec.state if rec else "UNKNOWN"
-                    draw_detection(annotated, det, state, det["track_id"] in selector.selected)
-
-                pair = selector.pair(detections)
-                if pair:
-                    a, b = pair
-                    d_px = pixel_distance(a["center"], b["center"])
-                    if calib.pixels_per_meter:
-                        # Referans düzlem kalibrasyonu varsa (ör. yere göre ölçek) onu kullan
-                        d_m, method = physical_distance_plane(d_px, calib.pixels_per_meter), "plane"
-                    elif a["distance_m"] and b["distance_m"]:
-                        d_m = physical_distance_3d(a["center"], a["distance_m"], b["center"],
-                                                   b["distance_m"], focal, (w / 2, h / 2))
-                        method = "3D est."
-                    else:
-                        d_m, method = None, ""
-                    draw_pair(annotated, a["center"], b["center"], d_px, d_m, method)
+                result = proc.process(frame, frame_idx, t_now)
+                annotated = result.annotated
 
                 dt = time.monotonic() - tic
                 fps_smooth = 0.9 * fps_smooth + 0.1 * (1.0 / max(dt, 1e-6))
-                draw_hud(annotated, fps_smooth, len(detections), len(selector.selected))
+                draw_hud(annotated, fps_smooth, len(result.detections), len(proc.selector.selected))
 
                 if args.save_video:
                     if writer is None:
-                        writer = cv2.VideoWriter(str(logger.dir / "annotated.mp4"),
+                        h, w = annotated.shape[:2]
+                        writer = cv2.VideoWriter(str(proc.logger.dir / "annotated.mp4"),
                                                  cv2.VideoWriter_fourcc(*"mp4v"), fps_src, (w, h))
                     writer.write(annotated)
                 frame_idx += 1
@@ -166,11 +102,11 @@ def main():
                 if key in (ord("q"), 27):
                     break
                 if key == ord("c"):
-                    selector.clear()
+                    proc.selector.clear()
                 if key == ord("p"):
                     paused = not paused
                 if key == ord("s"):
-                    shot = logger.dir / f"screenshot_{frame_idx:06d}.png"
+                    shot = proc.logger.dir / f"screenshot_{frame_idx:06d}.png"
                     imwrite(shot, annotated)
                     print(f"Saved {shot}")
                 if cv2.getWindowProperty(WINDOW, cv2.WND_PROP_VISIBLE) < 1:
@@ -180,16 +116,16 @@ def main():
         if writer is not None:
             writer.release()
         if annotated is not None:
-            imwrite(logger.dir / "last_frame.png", annotated)
-        monitor.close_all()
-        out = logger.close()
+            imwrite(proc.logger.dir / "last_frame.png", annotated)
+        out = proc.close()
         cv2.destroyAllWindows()
-        approached = [r for r in logger.records if r["approached_camera"]]
-        print(f"\nProcessed {frame_idx} frames. {len(logger.records)} objects logged, "
+        records = proc.logger.records
+        approached = [r for r in records if r["approached_camera"]]
+        print(f"\nProcessed {frame_idx} frames. {len(records)} objects logged, "
               f"{len(approached)} approached the camera.")
         for r in approached:
             print(f"  {r['class_name']} #{r['track_id']}: closest {r['closest_distance_m']} m "
-                  f"at {r['closest_at_s']} s, {r['frames']} frames on path")
+                  f"at {r['closest_at_s']} s, {r['seconds_in_view']} s in view")
         print(f"Logs: {out}")
 
 

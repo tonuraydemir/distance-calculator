@@ -11,7 +11,7 @@ from __future__ import annotations
 import csv
 import json
 import statistics
-from collections import deque
+from collections import Counter, deque
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
@@ -43,6 +43,7 @@ class TrackRecord:
     approach_events: int = 0
     last_seen_frame: int = 0
     _recent: Deque[float] = field(default_factory=lambda: deque(maxlen=5))
+    _class_votes: Counter = field(default_factory=Counter)
 
     # ---------------------------------------------------------------- derived values
     @property
@@ -57,6 +58,16 @@ class TrackRecord:
     def closest(self) -> Optional[Sample]:
         with_dist = [s for s in self.samples if s.distance_m is not None]
         return min(with_dist, key=lambda s: s.distance_m) if with_dist else None
+
+    @property
+    def farthest(self) -> Optional[Sample]:
+        with_dist = [s for s in self.samples if s.distance_m is not None]
+        return max(with_dist, key=lambda s: s.distance_m) if with_dist else None
+
+    @property
+    def duration(self) -> float:
+        """Seconds between the first and the last time the object was seen."""
+        return self.last_seen - self.first_seen
 
     @property
     def max_box_area(self) -> float:
@@ -83,6 +94,8 @@ class TrackRecord:
             "final_state": self.state,
             "closest_distance_m": round(closest.distance_m, 3) if closest else None,
             "closest_at_s": round(closest.time_s, 3) if closest else None,
+            "farthest_distance_m": round(self.farthest.distance_m, 3) if self.farthest else None,
+            "seconds_in_view": round(self.duration, 3),
             "start_distance_m": _round(start.distance_m),
             "end_distance_m": _round(end.distance_m),
             "max_box_area_px": round(self.max_box_area, 1),
@@ -115,6 +128,7 @@ class ApproachMonitor:
         self.window = window
         self.max_missing = max_missing
         self.active: Dict[int, TrackRecord] = {}
+        self.finished: List[TrackRecord] = []  # kameradan çıkmış nesneler (dashboard listesi için)
 
     def update(self, frame_idx: int, time_s: float, detections: List[dict]) -> None:
         """detections: dicts with track_id, class_name, box, center, distance_m."""
@@ -123,6 +137,9 @@ class ApproachMonitor:
             if rec is None:
                 rec = TrackRecord(det["track_id"], det["class_name"])
                 self.active[det["track_id"]] = rec
+            # YOLO bazen aynı nesneye farklı sınıf verir (bus/truck); en sık görüleni kullan
+            rec._class_votes[det["class_name"]] += 1
+            rec.class_name = rec._class_votes.most_common(1)[0][0]
             if det["distance_m"] is not None:
                 rec._recent.append(det["distance_m"])
             rec.samples.append(Sample(frame_idx, time_s, det["center"], det["box"], rec.smoothed_distance()))
@@ -131,7 +148,7 @@ class ApproachMonitor:
 
         # Uzun süre görünmeyen izleri kapat ve kaydet
         for tid in [t for t, r in self.active.items() if frame_idx - r.last_seen_frame > self.max_missing]:
-            self.logger.write_track(self.active.pop(tid))
+            self._finish(self.active.pop(tid))
 
     def _classify(self, rec: TrackRecord) -> None:
         recent = rec.samples[-self.window:]
@@ -163,9 +180,19 @@ class ApproachMonitor:
             self.logger.write_event(rec, recent[-1])
         rec.state = new_state
 
+    def _finish(self, rec: TrackRecord) -> None:
+        self.logger.write_track(rec)
+        if len(rec.samples) >= self.logger.min_frames:
+            self.finished.append(rec)
+
+    def all_records(self) -> List[TrackRecord]:
+        """Finished and active tracks (short false detections left out), oldest first."""
+        active = [r for r in self.active.values() if len(r.samples) >= self.logger.min_frames]
+        return sorted(self.finished + active, key=lambda r: r.first_seen)
+
     def close_all(self) -> None:
-        for rec in self.active.values():
-            self.logger.write_track(rec)
+        for rec in list(self.active.values()):
+            self._finish(rec)
         self.active.clear()
 
 
@@ -186,6 +213,7 @@ class SessionLogger:
         self.min_frames = min_frames
         self.records: List[dict] = []
         self.last_frame = None  # path görselleri için son kare
+        self.on_event = None    # isteğe bağlı geri çağırma: on_event(message) (dashboard olay listesi)
 
         self._events = open(self.dir / "events.csv", "w", newline="", encoding="utf-8")
         self._events_csv = csv.writer(self._events)
@@ -197,7 +225,10 @@ class SessionLogger:
                                    round(sample.center[0], 1), round(sample.center[1], 1)])
         self._events.flush()
         dist = f"{sample.distance_m:.2f} m" if sample.distance_m is not None else "n/a"
-        print(f"[{sample.time_s:7.2f}s] {rec.class_name} #{rec.track_id} is approaching the camera ({dist})")
+        message = f"[{sample.time_s:7.2f}s] {rec.class_name} #{rec.track_id} is approaching the camera ({dist})"
+        print(message)
+        if self.on_event:
+            self.on_event(message)
 
     def write_track(self, rec: TrackRecord) -> None:
         # Çok kısa izler genelde yanlış tespittir, kaydetme
@@ -216,11 +247,11 @@ class SessionLogger:
         with open(self.dir / "tracks.csv", "w", newline="", encoding="utf-8") as f:
             writer = csv.writer(f)
             writer.writerow(["track_id", "class_name", "first_seen_s", "last_seen_s", "frames",
-                             "approached_camera", "closest_distance_m", "closest_at_s",
+                             "seconds_in_view", "approached_camera", "closest_distance_m", "farthest_distance_m", "closest_at_s",
                              "start_distance_m", "end_distance_m", "final_state"])
             for r in sorted(self.records, key=lambda r: r["first_seen_s"]):
                 writer.writerow([r["track_id"], r["class_name"], r["first_seen_s"], r["last_seen_s"],
-                                 r["frames"], r["approached_camera"], r["closest_distance_m"],
-                                 r["closest_at_s"], r["start_distance_m"], r["end_distance_m"],
+                                 r["frames"], r["seconds_in_view"], r["approached_camera"],
+                                 r["closest_distance_m"], r["farthest_distance_m"], r["closest_at_s"], r["start_distance_m"], r["end_distance_m"],
                                  r["final_state"]])
         return self.dir
