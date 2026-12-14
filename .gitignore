@@ -25,3 +25,10 @@ Thumbs.db
 # İlk çalıştırmada indirilen yüz/el modelleri
 models/
 *.ts
+
+# Kamera görüntüleri, ekran görüntüleri ve videolar asla repoya girmesin
+*.png
+*.jpg
+*.jpeg
+*.mp4
+*.avi
