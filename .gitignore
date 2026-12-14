@@ -24,3 +24,4 @@ Thumbs.db
 
 # İlk çalıştırmada indirilen yüz/el modelleri
 models/
+*.ts

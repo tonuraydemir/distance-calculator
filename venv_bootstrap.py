@@ -29,3 +29,5 @@ def ensure_venv() -> None:
 
 
 ensure_venv()
+# Ultralytics bazı model dosyalarını (ör. mobileclip) çalışma dizinine indirir: hep proje klasörü olsun
+os.chdir(ROOT)

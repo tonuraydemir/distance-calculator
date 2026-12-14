@@ -1,0 +1,45 @@
+# Open-vocabulary class list for YOLOE (one name per line, English).
+# Yeni bir nesne tanıtmak için buraya adını yazman yeterli (eğitim gerekmez).
+# Hands are detected separately (MediaPipe), so "hand" is not listed here.
+person
+pen
+pencil
+marker
+scissors
+toothbrush
+cell phone
+bottle
+cup
+mug
+glasses
+book
+notebook
+paper
+laptop
+keyboard
+computer mouse
+remote control
+headphones
+earphones
+watch
+wallet
+keys
+charger
+backpack
+bag
+chair
+table
+lamp
+potted plant
+tv monitor
+clock
+ball
+umbrella
+car
+bicycle
+motorcycle
+bus
+truck
+dog
+cat
+bird

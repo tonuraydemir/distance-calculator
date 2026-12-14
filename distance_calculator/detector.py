@@ -7,7 +7,7 @@ from typing import Dict, List, Optional, Sequence, Tuple
 
 import cv2
 
-from .config import CONFIG_DIR, PROJECT_ROOT
+from .config import CONFIG_DIR, PROJECT_ROOT, load_length_classes
 from .geometry import box_center, distance_to_camera
 
 # Ortalama ölçüler (metre). Yüz genişliği YuNet yüz kutusunun yaklaşık genişliğidir.
@@ -19,6 +19,14 @@ EDGE_MARGIN_PX = 4
 YUNET_FILE = PROJECT_ROOT / "models" / "face_detection_yunet_2023mar.onnx"
 YUNET_URL = ("https://github.com/opencv/opencv_zoo/raw/main/models/"
              "face_detection_yunet/face_detection_yunet_2023mar.onnx")
+
+
+def load_vocabulary() -> List[str]:
+    """Class names for the open-vocabulary model (config/classes.txt)."""
+    path = CONFIG_DIR / "classes.txt"
+    lines = path.read_text(encoding="utf-8").splitlines() if path.exists() else []
+    names = [ln.strip() for ln in lines if ln.strip() and not ln.lstrip().startswith("#")]
+    return names or ["person"]
 
 
 def load_face_detector():
@@ -64,9 +72,15 @@ class ObjectTracker:
         import torch
         from ultralytics import YOLO  # ağır import, sadece gerektiğinde
 
+        vocabulary = load_vocabulary()
+
         def load(name):
             # Ağırlık dosyası her zaman proje klasöründe aransın/indirilsin (çalışma dizininden bağımsız)
-            return YOLO(name if Path(name).is_absolute() else str(PROJECT_ROOT / name))
+            model = YOLO(name if Path(name).is_absolute() else str(PROJECT_ROOT / name))
+            if Path(name).name.startswith("yoloe"):
+                # Açık sözlüklü model: config/classes.txt'deki isimleri metin olarak tanır (kalem dahil)
+                model.set_classes(vocabulary, model.get_text_pe(vocabulary))
+            return model
 
         gpu = torch.cuda.is_available()
         if model_path == "auto":
@@ -92,6 +106,7 @@ class ObjectTracker:
                 raise ValueError(f"Unknown class names: {unknown}")
             self.class_ids = [lookup[c] for c in classes]
         self.face_detector = load_face_detector()
+        self.length_classes = load_length_classes()
         self.hands = None
         if hands and (classes is None or "hand" in classes):
             from .hands import HandDetector
@@ -102,7 +117,9 @@ class ObjectTracker:
     def _choose_setup(load, gpu: bool, device, imgsz):
         """Pick model, device and input size for this computer.
 
-        The GPU is used with the larger yolo11m only if it is really fast: laptop GPUs
+        YOLOE is an open-vocabulary YOLO: it detects the class names written in
+        config/classes.txt (pen, glasses, keys ... which the 80 COCO classes do not have).
+        The GPU is used with the larger yoloe-11m only if it is really fast: laptop GPUs
         (e.g. MX550) slow down a lot on battery and can then be slower than the CPU.
         """
         import time
@@ -110,7 +127,7 @@ class ObjectTracker:
         import numpy as np
 
         if gpu and device in (None, 0, "0", "cuda"):
-            probe = load("yolo11m.pt")
+            probe = load("yolo11m.pt")  # aynı boyutta, metin kodlayıcısız: hız testi için yeterli ve hızlı
             dummy = np.zeros((480, 640, 3), dtype=np.uint8)
             for _ in range(2):
                 probe.predict(dummy, device=0, verbose=False)
@@ -118,12 +135,12 @@ class ObjectTracker:
             for _ in range(3):
                 probe.predict(dummy, device=0, verbose=False)
             per_frame = (time.perf_counter() - start) / 3
-            print(f"GPU test: yolo11m {per_frame * 1000:.0f} ms per frame")
-            if per_frame < 0.07:
-                return "yolo11m.pt", 0, imgsz or 640
+            print(f"GPU test: yoloe-11m {per_frame * 1000:.0f} ms per frame")
+            if per_frame < 0.08:
+                return "yoloe-11m-seg.pt", 0, imgsz or 640
             print("GPU is slow right now (on battery?), using the CPU. Plug in the charger for the bigger model.")
-        # CPU: yolo11s, n'den belirgin şekilde daha isabetli; 544 giriş boyutuyla ~10 FPS
-        return "yolo11s.pt", "cpu", imgsz or 544
+        # CPU: yoloe-11s, 544 giriş boyutuyla ~4-5 FPS
+        return "yoloe-11s-seg.pt", "cpu", imgsz or 544
 
     def find_face(self, frame, box) -> Optional[Tuple[int, int, int, int]]:
         """Largest face in the upper part of a person box (frame coordinates, xywh)."""
@@ -158,6 +175,11 @@ class ObjectTracker:
         # Oturan / sadece üst gövdesi görünen kişi: kutu boyu 1.70 m'lik bir insanı temsil etmez
         partial_person = name == "person" and (y2 - y1) < 1.6 * (x2 - x1)
         real_h = object_sizes.get(name)
+        if real_h and name in self.length_classes:
+            # Kalem, telefon gibi nesneler her açıda tutulabilir: en uzun kenarı kullan
+            if not (cut_v or cut_h):
+                return distance_to_camera(real_h, max(x2 - x1, y2 - y1), focal_px), "length", None
+            return None, None, None
         if real_h and not cut_v and not partial_person:
             return distance_to_camera(real_h, y2 - y1, focal_px), "height", None
         if name == "person" and (cut_v or partial_person) and not cut_h:

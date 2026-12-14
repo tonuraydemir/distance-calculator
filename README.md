@@ -17,8 +17,10 @@ which objects approach the camera, how close they get and the path they follow.
 ## How it works
 
 1. **Detection + tracking** – YOLO finds objects, ByteTrack (`config/tracker.yaml`) keeps a stable id per object.
-   The model is chosen at start: `yolo11m` on an NVIDIA GPU when it is fast (laptop GPUs slow down on battery),
-   otherwise `yolo11s` on the CPU. Class-agnostic NMS gives one class per object. If the tracker loses an object
+   The model is **YOLOE**, an open-vocabulary YOLO: it detects the names listed in `config/classes.txt`
+   (pen, glasses, keys, remote control ... which the 80 COCO classes do not have). Add a line there to teach it a
+   new object, no training needed. `yoloe-11m` is used on an NVIDIA GPU when it is fast (laptop GPUs slow down on
+   battery), otherwise `yoloe-11s` on the CPU. Class-agnostic NMS gives one class per object. If the tracker loses an object
    and gives it a new id, it is linked back to its old row (same class, same place, within a few seconds).
    **Hands** are found with MediaPipe Hand Landmarker (COCO has no hand class); YOLO boxes that are only a hand
    (often reported as "donut", "sports ball" ...) are removed and the hand is listed as `hand`.
@@ -26,6 +28,7 @@ which objects approach the camera, how close they get and the path they follow.
    * person with a visible face: face width (≈ 0.155 m, OpenCV YuNet face detector),
    * person cut by the frame or only upper body visible: shoulder width (≈ 0.45 m),
    * hand: hand length (≈ 0.19 m),
+   * pen, phone, remote ... (`_length_classes`): their length, i.e. the longest side of the box,
    * other objects fully in the frame: typical height from `config/object_sizes.json`.
    Objects cut by the frame edge get no distance rather than a wrong one. The last 5 values are median-filtered.
 3. **Distance between two targets**

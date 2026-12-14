@@ -120,14 +120,17 @@ class HandDetector:
         return out
 
 
-def is_hand_confusion(det_box, hand_boxes, iou_thr: float = 0.35, inside_thr: float = 0.75) -> bool:
+def is_hand_confusion(det_box, hand_boxes, iou_thr: float = 0.45, inside_thr: float = 0.85) -> bool:
     """True when a YOLO box is (mostly) just a hand.
 
     A held phone or bottle overlaps the hand only partly and sticks out of it, so it
     is kept; a "donut" that is the hand itself sits inside the hand box.
     """
+    det_area = (det_box[2] - det_box[0]) * (det_box[3] - det_box[1])
     for hb in hand_boxes:
-        if iou(det_box, hb) >= iou_thr or overlap_of(det_box, hb) >= inside_thr:
+        hand_area = (hb[2] - hb[0]) * (hb[3] - hb[1])
+        # İnce/küçük bir nesne (kalem) elin içinde kalabilir: sadece el boyutundaki kutular silinir
+        if iou(det_box, hb) >= iou_thr or (overlap_of(det_box, hb) >= inside_thr and det_area >= 0.4 * hand_area):
             return True
     return False
 

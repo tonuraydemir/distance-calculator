@@ -59,3 +59,11 @@ def load_object_sizes(path: Path = OBJECT_SIZES_FILE) -> Dict[str, float]:
         return {}
     data = json.loads(Path(path).read_text(encoding="utf-8"))
     return {k: float(v) for k, v in data.items() if not k.startswith("_")}
+
+
+def load_length_classes(path: Path = OBJECT_SIZES_FILE) -> set:
+    """Classes whose size in object_sizes.json is a LENGTH (longest side), e.g. a pen."""
+    if not Path(path).exists():
+        return set()
+    data = json.loads(Path(path).read_text(encoding="utf-8"))
+    return set(data.get("_length_classes", []))
