@@ -33,28 +33,64 @@ from distance_calculator.pipeline import FrameProcessor, open_source, source_fps
 
 APP_TITLE = "Distance Calculator - Dashboard"
 
-# Koyu, Windows masaüstü uygulaması görünümü
-STYLE = """
-QMainWindow, QWidget { background: #1e1f22; color: #dfe1e5; font-family: 'Segoe UI'; font-size: 10pt; }
-QToolBar { background: #2b2d30; border: none; border-bottom: 1px solid #3c3f41; spacing: 6px; padding: 4px; }
-QToolBar QToolButton { background: #3c3f41; border: 1px solid #4e5157; border-radius: 4px; padding: 5px 12px; }
-QToolBar QToolButton:hover { background: #4a4d52; }
-QToolBar QToolButton:disabled { color: #6f737a; background: #2b2d30; }
-QComboBox { background: #3c3f41; border: 1px solid #4e5157; border-radius: 4px; padding: 4px 8px; min-width: 150px; }
-QLabel#title { font-size: 11pt; font-weight: 600; color: #ffffff; padding: 4px 2px; }
-QLabel#video { background: #000000; border: 1px solid #3c3f41; }
-QFrame#card { background: #2b2d30; border: 1px solid #3c3f41; border-radius: 6px; }
-QFrame#card QLabel { background: transparent; }
-QLabel#cardValue { font-size: 18pt; font-weight: 600; color: #ffffff; }
-QLabel#cardLabel { color: #9da0a8; font-size: 9pt; }
-QTableWidget { background: #2b2d30; alternate-background-color: #303236; gridline-color: #3c3f41;
-               border: 1px solid #3c3f41; selection-background-color: #2f65ca; }
-QHeaderView::section { background: #393b40; color: #dfe1e5; border: none; border-right: 1px solid #4e5157;
-                       padding: 5px; font-weight: 600; }
-QListWidget { background: #2b2d30; border: 1px solid #3c3f41; font-family: Consolas; font-size: 9pt; }
-QStatusBar { background: #2b2d30; color: #9da0a8; border-top: 1px solid #3c3f41; }
-QSplitter::handle { background: #3c3f41; }
+# Modern masaüstü teması (Windows 11 / Fluent havası). Koyu varsayılan, açık tema araç çubuğundan.
+THEMES = {
+    "dark": dict(bg="#0b0d12", surface="#141821", surface2="#1b2030", border="#262c3b", text="#e6e9f0",
+                 muted="#8a93a6", accent="#4c8dff", accent_hover="#6aa1ff", accent_text="#ffffff",
+                 video="#05060a", ok="#34d399", warn="#fbbf24", danger="#f87171", left="#8a93a6"),
+    "light": dict(bg="#f3f4f7", surface="#ffffff", surface2="#f7f8fb", border="#e2e5ec", text="#1c2230",
+                  muted="#6b7385", accent="#2563eb", accent_hover="#3b74f0", accent_text="#ffffff",
+                  video="#11131a", ok="#059669", warn="#d97706", danger="#dc2626", left="#6b7385"),
+}
+
+
+def make_style(t: dict) -> str:
+    return f"""
+QMainWindow, QWidget {{ background: {t['bg']}; color: {t['text']}; font-family: 'Segoe UI Variable Text', 'Segoe UI';
+                        font-size: 10pt; }}
+QToolBar {{ background: {t['surface']}; border: none; border-bottom: 1px solid {t['border']}; spacing: 8px; padding: 8px 10px; }}
+QToolBar QLabel {{ background: transparent; color: {t['muted']}; }}
+QToolBar QToolButton {{ background: {t['surface2']}; color: {t['text']}; border: 1px solid {t['border']};
+                        border-radius: 8px; padding: 6px 14px; }}
+QToolBar QToolButton:hover {{ border-color: {t['accent']}; }}
+QToolBar QToolButton:checked {{ background: {t['surface2']}; border: 1px solid {t['accent']}; color: {t['accent']}; }}
+QToolBar QToolButton:disabled {{ color: {t['muted']}; background: {t['surface']}; border-color: {t['border']}; }}
+QToolBar QToolButton#primary {{ background: {t['accent']}; color: {t['accent_text']}; border: none; font-weight: 600; }}
+QToolBar QToolButton#primary:hover {{ background: {t['accent_hover']}; }}
+QToolBar QToolButton#primary:disabled {{ background: {t['surface2']}; color: {t['muted']}; }}
+QComboBox {{ background: {t['surface2']}; border: 1px solid {t['border']}; border-radius: 8px; padding: 5px 10px;
+             min-width: 160px; }}
+QComboBox QAbstractItemView {{ background: {t['surface']}; border: 1px solid {t['border']};
+                               selection-background-color: {t['accent']}; }}
+QLabel#appTitle {{ font-size: 12pt; font-weight: 700; color: {t['text']}; background: transparent; padding-right: 12px; }}
+QLabel#title {{ font-size: 10.5pt; font-weight: 600; color: {t['text']}; padding: 6px 2px 4px 2px; }}
+QLabel#video {{ background: {t['video']}; border: 1px solid {t['border']}; border-radius: 10px; color: {t['muted']}; }}
+QFrame#card {{ background: {t['surface']}; border: 1px solid {t['border']}; border-left: 3px solid {t['accent']};
+               border-radius: 10px; }}
+QFrame#card QLabel {{ background: transparent; }}
+QLabel#cardValue {{ font-size: 20pt; font-weight: 600; color: {t['text']}; }}
+QLabel#cardLabel {{ color: {t['muted']}; font-size: 9pt; }}
+QTableWidget {{ background: {t['surface']}; alternate-background-color: {t['surface2']}; gridline-color: transparent;
+                border: 1px solid {t['border']}; border-radius: 10px; selection-background-color: {t['accent']};
+                selection-color: {t['accent_text']}; }}
+QTableWidget::item {{ padding: 4px; border-bottom: 1px solid {t['border']}; }}
+QHeaderView::section {{ background: {t['surface']}; color: {t['muted']}; border: none;
+                        border-bottom: 1px solid {t['border']}; padding: 8px 4px; font-weight: 600; font-size: 9pt; }}
+QListWidget {{ background: {t['surface']}; border: 1px solid {t['border']}; border-radius: 10px; padding: 4px;
+               font-family: 'Cascadia Mono', Consolas; font-size: 9pt; }}
+QListWidget::item {{ padding: 3px 4px; }}
+QStatusBar {{ background: {t['surface']}; color: {t['muted']}; border-top: 1px solid {t['border']}; }}
+QSplitter::handle {{ background: {t['bg']}; width: 6px; }}
+QScrollBar:vertical {{ background: transparent; width: 10px; margin: 2px; }}
+QScrollBar::handle:vertical {{ background: {t['border']}; border-radius: 4px; min-height: 30px; }}
+QScrollBar::add-line, QScrollBar::sub-line {{ height: 0; width: 0; }}
+QScrollBar:horizontal {{ background: transparent; height: 10px; margin: 2px; }}
+QScrollBar::handle:horizontal {{ background: {t['border']}; border-radius: 4px; min-width: 30px; }}
+QMessageBox, QFileDialog {{ background: {t['surface']}; }}
 """
+
+
+STYLE = make_style(THEMES["dark"])
 
 COLUMNS = ["ID", "Class", "Status", "In view (s)", "Min dist (m)", "Max dist (m)", "Approached"]
 
@@ -68,8 +104,9 @@ class VideoWorker(QObject):
     failed = Signal(str)
     finished = Signal(str)                         # log klasörü
 
-    def __init__(self, source: str, model: str, conf: float):
+    def __init__(self, source: str, model: str, conf: float, show_trails: bool = True):
         super().__init__()
+        self.show_trails = show_trails
         self.source = source
         self.model = model
         self.conf = conf
@@ -86,6 +123,7 @@ class VideoWorker(QObject):
         try:
             self.processor = FrameProcessor(self.model, conf=self.conf)
             self.processor.logger.on_event = self.event.emit
+            self.processor.show_trails = self.show_trails
             cap, is_live = open_source(self.source)
             fps_src = source_fps(cap)
             frame_idx, fps = 0, 0.0
@@ -191,7 +229,10 @@ class Dashboard(QMainWindow):
         bar = QToolBar("Main")
         bar.setMovable(False)
         self.addToolBar(bar)
-        bar.addWidget(QLabel(" Source: "))
+        app_title = QLabel("Distance Calculator")
+        app_title.setObjectName("appTitle")
+        bar.addWidget(app_title)
+        bar.addWidget(QLabel("Source"))
         self.source_box = QComboBox()
         self.source_box.addItems(["Webcam 0", "Webcam 1", "Video file..."])
         if not str(source).isdigit():
@@ -209,6 +250,18 @@ class Dashboard(QMainWindow):
         self.act_logs = QAction("Open logs", self, triggered=self.open_logs)
         for act in (self.act_start, self.act_stop, self.act_clear, self.act_shot, self.act_logs):
             bar.addAction(act)
+        bar.widgetForAction(self.act_start).setObjectName("primary")
+        spacer = QWidget()
+        spacer.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
+        spacer.setStyleSheet("background: transparent;")
+        bar.addWidget(spacer)
+        # Turuncu çizgiler: her nesnenin merkezinin son karelerde izlediği yol (iz / trail)
+        self.act_trails = QAction("Trails", self, checkable=True, checked=True, triggered=self._toggle_trails)
+        self.act_trails.setToolTip("Show the path each object followed (orange lines)")
+        self.act_theme = QAction("Light theme", self, checkable=True, triggered=self._toggle_theme)
+        bar.addAction(self.act_trails)
+        bar.addAction(self.act_theme)
+        self.theme = THEMES["dark"]
         self.act_stop.setEnabled(False)
 
         # ---------------------------------------------------------------- left: video + cards
@@ -242,12 +295,15 @@ class Dashboard(QMainWindow):
         self.table.setHorizontalHeaderLabels(COLUMNS)
         self.table.verticalHeader().setVisible(False)
         self.table.setAlternatingRowColors(True)
+        self.table.setShowGrid(False)
+        self.table.verticalHeader().setDefaultSectionSize(34)
         self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         header = self.table.horizontalHeader()
         # Sütunlar paneli doldursun, yatay kaydırma çubuğu çıkmasın
         header.setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
         header.setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
+        header.setSectionResizeMode(2, QHeaderView.ResizeMode.ResizeToContents)
         self.table.setWordWrap(True)
         header.setDefaultAlignment(Qt.AlignmentFlag.AlignCenter | Qt.TextFlag.TextWordWrap)
         right_layout.addWidget(self.table, 3)
@@ -296,7 +352,8 @@ class Dashboard(QMainWindow):
         self.table.setRowCount(0)
         self.events.clear()
         self.thread = QThread(self)
-        self.worker = VideoWorker(self._current_source(), self.model, self.conf)
+        self.worker = VideoWorker(self._current_source(), self.model, self.conf,
+                                  show_trails=self.act_trails.isChecked())
         self.worker.moveToThread(self.thread)
         self.thread.started.connect(self.worker.run)
         self.worker.frame_ready.connect(self._on_frame)
@@ -396,13 +453,23 @@ class Dashboard(QMainWindow):
                 if col != 1:
                     item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
                 if col == 2:
-                    item.setForeground(QColor("#ff6b6b") if value == "Approaching"
-                                       else QColor("#6bd36b") if value == "In view" else QColor("#9da0a8"))
+                    t = self.theme
+                    item.setForeground(QColor(t["danger"]) if value == "Approaching"
+                                       else QColor(t["ok"]) if value == "In view" else QColor(t["left"]))
                 if col == 6 and value == "Yes":
-                    item.setForeground(QColor("#ffb347"))
+                    item.setForeground(QColor(self.theme["warn"]))
                 self.table.setItem(row, col, item)
         self.card_total.set(str(len(records)))
         self.card_approaching.set(str(approaching))
+
+    def _toggle_trails(self, checked: bool):
+        if self.worker and self.worker.processor:
+            self.worker.processor.show_trails = checked
+
+    def _toggle_theme(self, checked: bool):
+        self.theme = THEMES["light" if checked else "dark"]
+        QApplication.instance().setStyleSheet(make_style(self.theme))
+        self.refresh_table()
 
     # ---------------------------------------------------------------- tools
     def clear_selection(self):
@@ -443,6 +510,7 @@ def main():
 
     app = QApplication([])
     app.setStyleSheet(STYLE)
+    app.setStyle("Fusion")  # stil sayfasının her Windows sürümünde aynı görünmesi için
     app.setFont(QFont("Segoe UI", 10))
     window = Dashboard(args.source, args.model, args.conf)
     window.show()

@@ -80,6 +80,7 @@ class FrameProcessor:
         self.logger = SessionLogger(Path(logs_dir or PROJECT_ROOT / "logs"))
         self.monitor = ApproachMonitor(self.logger)
         self.selector = TargetSelector(list(select) if select else None)
+        self.show_trails = True  # turuncu iz çizgileri (nesnenin son konumları)
 
     def process(self, frame, frame_idx: int, time_s: float) -> FrameResult:
         h, w = frame.shape[:2]
@@ -94,7 +95,8 @@ class FrameProcessor:
         for det in detections:
             rec = self.monitor.active.get(det["track_id"])
             if rec is not None:
-                draw_trail(annotated, rec.path())
+                if self.show_trails:
+                    draw_trail(annotated, rec.path())
                 det["distance_m"] = rec.smoothed_distance()  # ekranda filtrelenmiş mesafe
             det["state"] = rec.state if rec else "UNKNOWN"
             draw_detection(annotated, det, det["state"], det["track_id"] in self.selector.selected)
