@@ -17,8 +17,15 @@ class ObjectTracker:
     def __init__(self, model_path: str = "yolo11n.pt", conf: float = 0.35,
                  classes: Optional[Sequence[str]] = None, tracker: str = "bytetrack.yaml",
                  device: Optional[str] = None, imgsz: int = 640):
+        from pathlib import Path
+
         from ultralytics import YOLO  # ağır import, sadece gerektiğinde
 
+        from .config import PROJECT_ROOT
+
+        # Ağırlık dosyası her zaman proje klasöründe aransın/indirilsin (çalışma dizininden bağımsız)
+        if not Path(model_path).is_absolute():
+            model_path = str(PROJECT_ROOT / model_path)
         self.model = YOLO(model_path)
         self.names: Dict[int, str] = self.model.names
         self.conf = conf
