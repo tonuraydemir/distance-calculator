@@ -105,7 +105,7 @@ class VideoWorker(QObject):
     finished = Signal(str)                         # log klasörü
 
     def __init__(self, source: str, model: str, conf: float, show_trails: bool = True,
-                 vocabulary: str = "anything"):
+                 vocabulary: str = "list"):
         super().__init__()
         self.vocabulary = vocabulary
         self.show_trails = show_trails
@@ -248,7 +248,7 @@ class Dashboard(QMainWindow):
         bar.addWidget(QLabel("Objects"))
         # Any object: ~4600 isim tanıyan model; My list: sadece config/classes.txt (daha hızlı karar, daha az etiket)
         self.vocab_box = QComboBox()
-        self.vocab_box.addItems(["Any object", "My list (classes.txt)"])
+        self.vocab_box.addItems(["Object list (classes.txt)", "Any object (4600 names)"])
         bar.addWidget(self.vocab_box)
         self.act_start = QAction("▶  Start", self, triggered=self.start)
         self.act_stop = QAction("■  Stop", self, triggered=self.stop)
@@ -361,7 +361,7 @@ class Dashboard(QMainWindow):
         self.thread = QThread(self)
         self.worker = VideoWorker(self._current_source(), self.model, self.conf,
                                   show_trails=self.act_trails.isChecked(),
-                                  vocabulary="anything" if self.vocab_box.currentIndex() == 0 else "list")
+                                  vocabulary="list" if self.vocab_box.currentIndex() == 0 else "anything")
         self.worker.moveToThread(self.thread)
         self.thread.started.connect(self.worker.run)
         self.worker.frame_ready.connect(self._on_frame)
@@ -514,7 +514,7 @@ def main():
     p = argparse.ArgumentParser(description="Distance Calculator dashboard")
     p.add_argument("--source", default="0", help="webcam index or video file")
     p.add_argument("--model", default="auto", help="auto = yolo11m on GPU, yolo11s on CPU")
-    p.add_argument("--conf", type=float, default=0.30)
+    p.add_argument("--conf", type=float, default=0.35)
     p.add_argument("--autostart", action="store_true", help="start immediately")
     args = p.parse_args()
 

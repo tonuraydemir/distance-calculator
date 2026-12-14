@@ -1,45 +1,150 @@
-# Open-vocabulary class list for YOLOE (one name per line, English).
+# Class list for YOLOE (one English name per line). The model detects only these names.
 # Yeni bir nesne tanıtmak için buraya adını yazman yeterli (eğitim gerekmez).
-# Hands are detected separately (MediaPipe), so "hand" is not listed here.
+# Vücut parçaları ve kıyafetler bilerek yok; eller ayrıca MediaPipe ile bulunuyor.
+# --- people and animals
 person
+dog
+cat
+bird
+# --- writing and paper
 pen
 pencil
 marker
+highlighter
+eraser
+ruler
 scissors
-toothbrush
-cell phone
-bottle
-cup
-mug
-glasses
-book
+stapler
+tape
+glue stick
 notebook
+book
 paper
+receipt
+envelope
+sticky note
+folder
+calendar
+newspaper
+magazine
+# --- cards and money
+credit card
+id card
+business card
+ticket
+banknote
+coin
+wallet
+# --- phone and electronics
+cell phone
+tablet
 laptop
 keyboard
 computer mouse
+monitor
+television
 remote control
 headphones
 earphones
-watch
-wallet
-keys
+earbuds case
 charger
-backpack
+power bank
+usb cable
+usb flash drive
+speaker
+camera
+game controller
+calculator
+smartwatch
+watch
+battery
+light bulb
+flashlight
+# --- personal items
+glasses
+sunglasses
+keys
+key
+lighter
+cigarette
+comb
+hairbrush
+toothbrush
+toothpaste
+razor
+lipstick
+perfume
+deodorant
+hand cream
+tissue
+face mask
+ring
+necklace
+bracelet
+hat
+cap
+umbrella
 bag
+backpack
+handbag
+suitcase
+shoe
+# --- kitchen and food
+bottle
+water bottle
+can
+cup
+mug
+glass
+plate
+bowl
+spoon
+fork
+knife
+thermos
+lunch box
+apple
+banana
+orange
+sandwich
+cookie
+chocolate bar
+chips bag
+candy
+# --- home and office
 chair
 table
+desk lamp
 lamp
-potted plant
-tv monitor
 clock
+alarm clock
+pillow
+blanket
+towel
+box
+plastic bag
+toy
+teddy bear
 ball
-umbrella
+potted plant
+mouse pad
+desk mat
+vase
+candle
+picture frame
+mirror
+trash can
+fan
+# --- tools
+screwdriver
+hammer
+wrench
+pliers
+tape measure
+# --- vehicles (outdoor scenes)
 car
 bicycle
 motorcycle
 bus
 truck
-dog
-cat
-bird
+scooter

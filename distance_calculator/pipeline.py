@@ -73,7 +73,7 @@ class FrameProcessor:
     def __init__(self, model: str = "auto", conf: float = 0.35,
                  classes: Optional[Sequence[str]] = None, device: Optional[str] = None,
                  calibration_file: Optional[Path] = None, logs_dir: Optional[Path] = None,
-                 select: Optional[Sequence[int]] = None, vocabulary: str = "anything"):
+                 select: Optional[Sequence[int]] = None, vocabulary: str = "list"):
         self.calib = Calibration.load(calibration_file) if calibration_file else Calibration.load()
         self.sizes = load_object_sizes()
         self.tracker = ObjectTracker(model, conf=conf, classes=classes, device=device, vocabulary=vocabulary)

@@ -47,7 +47,10 @@ class LabelMap:
         # Karenin yarısından büyük, kişi olmayan kutu genelde arka plan/sahne etiketidir
         h, w = frame_shape[:2]
         area = (box[2] - box[0]) * (box[3] - box[1])
-        return name != "person" and area > 0.5 * w * h
+        if name == "person":
+            return False
+        # Karenin yarısından büyük kutu genelde arka plan/sahne; çok küçük kutu genelde desen/gürültü
+        return area > 0.5 * w * h or area < 0.002 * w * h
 
 
 def load_vocabulary() -> List[str]:
@@ -98,7 +101,7 @@ class ObjectTracker:
                  classes: Optional[Sequence[str]] = None,
                  tracker: str = str(CONFIG_DIR / "tracker.yaml"),
                  device: Optional[str] = None, imgsz: Optional[int] = None, hands: bool = True,
-                 vocabulary: str = "anything"):
+                 vocabulary: str = "list"):
         import torch
         from ultralytics import YOLO  # ağır import, sadece gerektiğinde
 
@@ -145,7 +148,7 @@ class ObjectTracker:
             self.hands = HandDetector()
 
     @staticmethod
-    def _choose_setup(load, gpu: bool, device, imgsz, vocabulary: str = "anything"):
+    def _choose_setup(load, gpu: bool, device, imgsz, vocabulary: str = "list"):
         """Pick model, device and input size for this computer.
 
         YOLOE is an open-vocabulary YOLO: it detects the class names written in
