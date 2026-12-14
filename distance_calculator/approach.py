@@ -135,6 +135,8 @@ class ApproachMonitor:
         self.relink_radius = relink_radius
         self.current_frame = 0
         self.alias: Dict[int, int] = {}  # takipçinin yeni id'si -> nesnenin ilk (kalıcı) id'si
+        self.split: Dict[tuple, int] = {}  # (takipçi id, sınıf) -> ayrı nesne id'si
+        self._next_split_id = 5000
         self.active: Dict[int, TrackRecord] = {}
         self.finished: List[TrackRecord] = []  # kameradan çıkmış nesneler (dashboard listesi için)
 
@@ -147,8 +149,18 @@ class ApproachMonitor:
         self.current_frame = frame_idx
         claimed = set()
         for det in detections:
+            # Takipçi bazen bir izi başka bir nesneye taşır (yüzün önüne tutulan kart, kişinin id'sini alır).
+            # Sınıf belirgin şekilde değiştiyse bunu yeni bir nesne say.
+            key = (det["track_id"], det["class_name"])
+            if key in self.split:
+                det["track_id"] = self.split[key]
             tid = self.alias.get(det["track_id"], det["track_id"])
             rec = self.active.get(tid)
+            if rec is not None and self._is_other_object(rec, det["class_name"]):
+                self._next_split_id += 1
+                self.split[key] = self._next_split_id
+                det["track_id"] = self._next_split_id
+                rec = None
             if rec is None:
                 rec = self._relink(det, frame_idx, time_s, claimed)
                 if rec is not None:
@@ -171,6 +183,15 @@ class ApproachMonitor:
         for tid in [t for t, r in self.active.items() if frame_idx - r.last_seen_frame > self.max_missing]:
             self._finish(self.active.pop(tid))
             self.alias = {k: v for k, v in self.alias.items() if v != tid}
+            self.split = {k: v for k, v in self.split.items() if v != tid}
+
+    @staticmethod
+    def _is_other_object(rec: "TrackRecord", class_name: str, min_votes: int = 5) -> bool:
+        """True if a well-established track suddenly gets a class it has (almost) never had."""
+        if class_name == rec.class_name:
+            return False
+        majority = rec._class_votes[rec.class_name]
+        return majority >= min_votes and rec._class_votes[class_name] < 0.3 * majority
 
     def _relink(self, det: dict, frame_idx: int, time_s: float, claimed: set) -> Optional[TrackRecord]:
         """Find the lost object a new tracker id most likely belongs to.

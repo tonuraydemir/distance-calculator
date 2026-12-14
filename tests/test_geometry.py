@@ -126,5 +126,22 @@ class DistanceSourceTests(unittest.TestCase):
         self.assertEqual(is_truncated((100, 50, 300, 400), 640, 480), (False, False))
 
 
+class ClassSwitchTest(unittest.TestCase):
+    def test_card_taking_person_track_is_new_object(self):
+        from distance_calculator.approach import ApproachMonitor
+
+        mon = ApproachMonitor(SessionLogger(Path(tempfile.mkdtemp())))
+        def det(cls):
+            return {"track_id": 1, "class_name": cls, "box": (100, 100, 300, 400),
+                    "center": (200, 250), "distance_m": 0.5}
+        for i in range(10):
+            mon.update(i, i / 10, [det("person")])
+        d = det("card")
+        mon.update(10, 1.0, [d])
+        self.assertNotEqual(d["track_id"], 1)
+        self.assertEqual(mon.active[1].class_name, "person")
+        self.assertEqual(mon.active[d["track_id"]].class_name, "card")
+
+
 if __name__ == "__main__":
     unittest.main()
