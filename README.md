@@ -35,7 +35,7 @@ which objects approach the camera, how close they get and the path they follow.
 ## Setup (PyCharm, Windows)
 
 ```powershell
-git clone https://github.com/<owner>/distance-calculator.git
+git clone https://github.com/tonuraydemir/distance-calculator.git
 cd distance-calculator
 py -3.12 -m venv .venv
 .venv\Scripts\python -m pip install -r requirements.txt
