@@ -70,7 +70,7 @@ class FrameResult:
 
 
 class FrameProcessor:
-    def __init__(self, model: str = "yolo11n.pt", conf: float = 0.35,
+    def __init__(self, model: str = "auto", conf: float = 0.35,
                  classes: Optional[Sequence[str]] = None, device: Optional[str] = None,
                  calibration_file: Optional[Path] = None, logs_dir: Optional[Path] = None,
                  select: Optional[Sequence[int]] = None):

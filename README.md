@@ -16,10 +16,18 @@ which objects approach the camera, how close they get and the path they follow.
 
 ## How it works
 
-1. **Detection + tracking** – YOLO (`yolo11n.pt`) finds objects, ByteTrack keeps a stable id per object.
-2. **Distance to camera** – pinhole model, `Z = f · H / h`
-   (`f` focal length in px, `H` typical real height of the class from `config/object_sizes.json`, `h` box height in px).
-   The last 5 values are median-filtered.
+1. **Detection + tracking** – YOLO finds objects, ByteTrack (`config/tracker.yaml`) keeps a stable id per object.
+   The model is chosen at start: `yolo11m` on an NVIDIA GPU when it is fast (laptop GPUs slow down on battery),
+   otherwise `yolo11s` on the CPU. Class-agnostic NMS gives one class per object. If the tracker loses an object
+   and gives it a new id, it is linked back to its old row (same class, same place, within a few seconds).
+   **Hands** are found with MediaPipe Hand Landmarker (COCO has no hand class); YOLO boxes that are only a hand
+   (often reported as "donut", "sports ball" ...) are removed and the hand is listed as `hand`.
+2. **Distance to camera** – pinhole model, `Z = f · S / s` (`f` focal length in px, `S` a known real size, `s` its size in px):
+   * person with a visible face: face width (≈ 0.155 m, OpenCV YuNet face detector),
+   * person cut by the frame or only upper body visible: shoulder width (≈ 0.45 m),
+   * hand: hand length (≈ 0.19 m),
+   * other objects fully in the frame: typical height from `config/object_sizes.json`.
+   Objects cut by the frame edge get no distance rather than a wrong one. The last 5 values are median-filtered.
 3. **Distance between two targets**
    * *plane*: `d = pixel_distance / pixels_per_meter` when a reference plane is calibrated (top-down scenes),
    * *3D est.*: both centres are back-projected with their own depth, `X = (u − cx)·Z / f`, then the Euclidean distance.
@@ -75,7 +83,8 @@ Every script restarts itself with `.venv` if PyCharm starts it with another Pyth
 run configurations work even when the project interpreter is not set. If the camera view stays grey
 with a camera icon, the laptop's privacy shutter is closed or another app (Teams, Zoom) is using the camera.
 
-The YOLO weights (`yolo11n.pt`, ~5 MB) are downloaded automatically on the first run.
+The YOLO weights and the face / hand models (`models/`) are downloaded automatically on the first run.
+For an NVIDIA GPU, install the CUDA build of PyTorch (see `requirements.txt`).
 
 ## Usage
 

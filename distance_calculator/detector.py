@@ -57,29 +57,73 @@ class ObjectTracker:
       width   box cut at top/bottom but not at the sides (person: shoulder width)
     """
 
-    def __init__(self, model_path: str = "yolo11n.pt", conf: float = 0.35,
+    def __init__(self, model_path: str = "auto", conf: float = 0.35,
                  classes: Optional[Sequence[str]] = None,
                  tracker: str = str(CONFIG_DIR / "tracker.yaml"),
-                 device: Optional[str] = None, imgsz: int = 640):
+                 device: Optional[str] = None, imgsz: Optional[int] = None, hands: bool = True):
+        import torch
         from ultralytics import YOLO  # ağır import, sadece gerektiğinde
 
-        # Ağırlık dosyası her zaman proje klasöründe aransın/indirilsin (çalışma dizininden bağımsız)
-        if not Path(model_path).is_absolute():
-            model_path = str(PROJECT_ROOT / model_path)
-        self.model = YOLO(model_path)
+        def load(name):
+            # Ağırlık dosyası her zaman proje klasöründe aransın/indirilsin (çalışma dizininden bağımsız)
+            return YOLO(name if Path(name).is_absolute() else str(PROJECT_ROOT / name))
+
+        gpu = torch.cuda.is_available()
+        if model_path == "auto":
+            model_path, device, imgsz = self._choose_setup(load, gpu, device, imgsz)
+        else:
+            device = device if device is not None else (0 if gpu else "cpu")
+        self.imgsz = imgsz or 640
+        self.model_name = Path(model_path).name
+        self.on_gpu = gpu and device != "cpu"
+        self.model = load(model_path)
+        where = f"GPU {torch.cuda.get_device_name(0)}" if self.on_gpu else "CPU"
+        print(f"Model {self.model_name} on {where}, input size {self.imgsz}")
         self.names: Dict[int, str] = self.model.names
         self.conf = conf
         self.tracker = tracker if Path(tracker).exists() else "bytetrack.yaml"
         self.device = device
-        self.imgsz = imgsz
         self.class_ids = None
         if classes:
             lookup = {v: k for k, v in self.names.items()}
+            classes = [c for c in classes if c != "hand"]  # el YOLO sınıfı değil, ayrı dedektör
             unknown = [c for c in classes if c not in lookup]
             if unknown:
                 raise ValueError(f"Unknown class names: {unknown}")
             self.class_ids = [lookup[c] for c in classes]
         self.face_detector = load_face_detector()
+        self.hands = None
+        if hands and (classes is None or "hand" in classes):
+            from .hands import HandDetector
+
+            self.hands = HandDetector()
+
+    @staticmethod
+    def _choose_setup(load, gpu: bool, device, imgsz):
+        """Pick model, device and input size for this computer.
+
+        The GPU is used with the larger yolo11m only if it is really fast: laptop GPUs
+        (e.g. MX550) slow down a lot on battery and can then be slower than the CPU.
+        """
+        import time
+
+        import numpy as np
+
+        if gpu and device in (None, 0, "0", "cuda"):
+            probe = load("yolo11m.pt")
+            dummy = np.zeros((480, 640, 3), dtype=np.uint8)
+            for _ in range(2):
+                probe.predict(dummy, device=0, verbose=False)
+            start = time.perf_counter()
+            for _ in range(3):
+                probe.predict(dummy, device=0, verbose=False)
+            per_frame = (time.perf_counter() - start) / 3
+            print(f"GPU test: yolo11m {per_frame * 1000:.0f} ms per frame")
+            if per_frame < 0.07:
+                return "yolo11m.pt", 0, imgsz or 640
+            print("GPU is slow right now (on battery?), using the CPU. Plug in the charger for the bigger model.")
+        # CPU: yolo11s, n'den belirgin şekilde daha isabetli; 544 giriş boyutuyla ~10 FPS
+        return "yolo11s.pt", "cpu", imgsz or 544
 
     def find_face(self, frame, box) -> Optional[Tuple[int, int, int, int]]:
         """Largest face in the upper part of a person box (frame coordinates, xywh)."""
@@ -111,10 +155,12 @@ class ObjectTracker:
             if face is not None:
                 return distance_to_camera(FACE_WIDTH_M, face[2], focal_px), "face", face
 
+        # Oturan / sadece üst gövdesi görünen kişi: kutu boyu 1.70 m'lik bir insanı temsil etmez
+        partial_person = name == "person" and (y2 - y1) < 1.6 * (x2 - x1)
         real_h = object_sizes.get(name)
-        if real_h and not cut_v:
+        if real_h and not cut_v and not partial_person:
             return distance_to_camera(real_h, y2 - y1, focal_px), "height", None
-        if name == "person" and cut_v and not cut_h:
+        if name == "person" and (cut_v or partial_person) and not cut_h:
             # Gövde kadrajdan taşıyor ama omuzlar görünüyor: genişlikten hesapla
             return distance_to_camera(SHOULDER_WIDTH_M, x2 - x1, focal_px), "width", None
         # Nesne kesik ve güvenilir ölçü yok: yanlış mesafe yazmaktansa boş bırak
@@ -124,16 +170,32 @@ class ObjectTracker:
         # Modele düşük eşik veriyoruz ki ByteTrack zayıf kutularla da mevcut izi sürdürebilsin;
         # yeni iz açma eşiği tracker.yaml'da (new_track_thresh) yüksek tutuluyor
         results = self.model.track(frame, persist=True, conf=min(self.conf, 0.10), classes=self.class_ids,
+                                   agnostic_nms=True,  # aynı nesneye iki farklı sınıf verilmesin
                                    tracker=self.tracker, device=self.device, imgsz=self.imgsz,
                                    verbose=False)
         boxes = results[0].boxes
-        # Takipçi henüz kimlik atamadıysa id None gelir; o kareyi atla
-        if boxes is None or boxes.id is None:
-            return []
         detections = []
+
+        # Elleri ayrı bul: COCO'da "hand" sınıfı yok, YOLO eli donut/top vb. sanabiliyor
+        hand_boxes = []
+        if self.hands is not None and self.hands.available:
+            from .hands import hand_detection
+
+            for hid, hbox, side in self.hands.track(self.hands.detect(frame)):
+                hand_boxes.append(hbox)
+                detections.append(hand_detection(hid, hbox, side, focal_px))
+
+        # Takipçi henüz kimlik atamadıysa id None gelir
+        if boxes is None or boxes.id is None:
+            return detections
         for xyxy, tid, cls, conf in zip(boxes.xyxy.tolist(), boxes.id.int().tolist(),
                                         boxes.cls.int().tolist(), boxes.conf.tolist()):
             name = self.names[cls]
+            if name != "person" and hand_boxes:
+                from .hands import is_hand_confusion
+
+                if is_hand_confusion(xyxy, hand_boxes):
+                    continue  # bu kutu aslında el
             dist, method, face = self.estimate_distance(name, xyxy, frame.shape, focal_px,
                                                         object_sizes, frame)
             detections.append({

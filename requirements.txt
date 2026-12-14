@@ -2,5 +2,9 @@ ultralytics>=8.3.0
 opencv-python>=4.9
 numpy>=1.24
 lap>=0.5.12
+# Hand detection (YOLO's COCO classes have no "hand")
+mediapipe>=0.10.20
 # Dashboard (Qt). 6.8+ needs a newer MSVC runtime than the one shipped with Anaconda's Python
 PySide6-Essentials>=6.7,<6.8
+# Optional, NVIDIA GPU: install the CUDA build of PyTorch afterwards, e.g.
+#   pip install torch==2.14.1 torchvision==0.29.1 --index-url https://download.pytorch.org/whl/cu126

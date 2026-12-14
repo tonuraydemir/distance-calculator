@@ -341,7 +341,11 @@ class Dashboard(QMainWindow):
         self.video.show_image(image)
         self.card_in_view.set(str(n_objects))
         if self.worker and self.worker.processor:
-            self.status.showMessage(f"FPS {fps:4.1f}   |   logging to {self.worker.processor.logger.dir}")
+            tr = self.worker.processor.tracker
+            device = "GPU" if tr.on_gpu else "CPU"
+            hands = "on" if tr.hands is not None and tr.hands.available else "off"
+            self.status.showMessage(f"FPS {fps:4.1f}   |   {tr.model_name} on {device}, hand detection {hands}"
+                                    f"   |   logging to {self.worker.processor.logger.dir}")
 
     @Slot(object)
     def _on_pair(self, pair):
@@ -432,7 +436,7 @@ class Dashboard(QMainWindow):
 def main():
     p = argparse.ArgumentParser(description="Distance Calculator dashboard")
     p.add_argument("--source", default="0", help="webcam index or video file")
-    p.add_argument("--model", default="yolo11n.pt")
+    p.add_argument("--model", default="auto", help="auto = yolo11m on GPU, yolo11s on CPU")
     p.add_argument("--conf", type=float, default=0.35)
     p.add_argument("--autostart", action="store_true", help="start immediately")
     args = p.parse_args()
