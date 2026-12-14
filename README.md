@@ -1,73 +1,130 @@
-# Distance Calculator
+<div align="center">
 
-CS414 Computer Vision – Project 13: Distance calculation.
+<img src="https://capsule-render.vercel.app/api?type=waving&color=0:0f2027,50:203a43,100:2c5364&height=190&section=header&text=Distance%20Calculator&fontSize=46&fontColor=ffffff&fontAlignY=36&desc=Real-time%20object%20detection%2C%20tracking%20and%20distance%20measurement&descAlignY=58&descSize=16" width="100%" alt="Distance Calculator"/>
 
-The program detects and tracks objects in a video or webcam stream with **OpenCV** and
-**Ultralytics YOLO**, measures the distance between two selected targets, and records
-which objects approach the camera, how close they get and the path they follow.
+<p>
+  <img src="https://img.shields.io/badge/Python-3.12-3776AB?style=for-the-badge&logo=python&logoColor=white" alt="Python 3.12"/>
+  <img src="https://img.shields.io/badge/OpenCV-5.1-5C3EE8?style=for-the-badge&logo=opencv&logoColor=white" alt="OpenCV"/>
+  <img src="https://img.shields.io/badge/Ultralytics-YOLOE-111F68?style=for-the-badge&logo=ultralytics&logoColor=white" alt="Ultralytics YOLOE"/>
+  <img src="https://img.shields.io/badge/MediaPipe-Hands-0097A7?style=for-the-badge&logo=google&logoColor=white" alt="MediaPipe"/>
+  <img src="https://img.shields.io/badge/Qt-PySide6-41CD52?style=for-the-badge&logo=qt&logoColor=white" alt="PySide6"/>
+</p>
 
-| Slide step | Where it is done |
+<p><b>CS414 Computer Vision · Term Project 13 · Distance calculation</b></p>
+
+<p>
+  <a href="#-features">Features</a> ·
+  <a href="#-how-it-works">How it works</a> ·
+  <a href="#-getting-started">Getting started</a> ·
+  <a href="#-usage">Usage</a> ·
+  <a href="#-calibration">Calibration</a> ·
+  <a href="#-output">Output</a> ·
+  <a href="#-team">Team</a>
+</p>
+
+</div>
+
+---
+
+## 📌 Overview
+
+**Distance Calculator** watches a webcam or a video, detects and tracks the objects in it, and measures
+
+* the **distance of each object to the camera**,
+* the **distance between two selected objects** (in pixels and in metres),
+* **which objects approach the camera**, how close they get, how long they stay in view and the path they follow.
+
+Everything is shown live in a desktop dashboard and saved to a log folder after each session.
+
+| Project step | Implementation |
 |---|---|
-| 01 Clearly labelled pixel distance | `main.py` draws the line between the two selected targets and a `Pixel Distance` banner |
-| 02 Preserve the selected targets | `TargetSelector` stores **track ids**, so the selection follows the objects while they move |
-| 03 Calibrate physical distance separately | `calibrate.py` (focal length or reference-plane scale) → `config/calibration.json` |
-| 04 From pairwise distance to reference mapping | pixel distance → metres with the plane scale, or with a 3D pinhole estimate |
-| Extra: approaching objects | `ApproachMonitor` logs class name, closest distance and full path of each object |
+| **01** Clearly labelled pixel distance | Line between the two selected targets with a `Pixel Distance` label |
+| **02** Preserve the selected targets | Selection is stored by **track id**, so it follows the objects while they move |
+| **03** Calibrate physical distance separately | `calibrate.py` (focal length or reference plane) → `config/calibration.json` |
+| **04** From pairwise distance to reference mapping | Pixels → metres with the plane scale, or a 3D pinhole estimate |
+| **Extra** Approaching objects | Class, closest / farthest distance, time in view and full path of every object |
 
-## How it works
+## ✨ Features
 
-1. **Detection + tracking** – YOLO finds objects, ByteTrack (`config/tracker.yaml`) keeps a stable id per object.
-   The model is **YOLOE**, an open-vocabulary YOLO, in one of two modes (toolbar "Objects", or `--vocab`):
-   * **Object list** (default): about 135 whole everyday objects in `config/classes.txt` (pen, receipt, credit card,
-     keys, glasses, phone ...). Add a line there to teach it a new object, no training needed. Body parts and
-     clothes are deliberately left out. Objects are shown under a general name (receipt, envelope → paper;
-     credit card, ticket → card; pencil, marker → pen), set in `config/label_map.json`.
-   * **Any object**: the prompt-free model with about 4,600 names. It also names parts (mouth, hairstyle, neckline),
-     so room / body-part / clothing tags are dropped and synonyms merged, see `config/label_map.json`. `yoloe-11m` is used on an NVIDIA GPU when it is fast (laptop GPUs slow down on
-   battery), otherwise `yoloe-11s` on the CPU. Class-agnostic NMS gives one class per object. If the tracker loses an object
-   and gives it a new id, it is linked back to its old row (same class, same place, within a few seconds).
-   **Hands** are found with MediaPipe Hand Landmarker (COCO has no hand class); YOLO boxes that are only a hand
-   (often reported as "donut", "sports ball" ...) are removed and the hand is listed as `hand`.
-2. **Distance to camera** – pinhole model, `Z = f · S / s` (`f` focal length in px, `S` a known real size, `s` its size in px):
-   * person with a visible face: face width (≈ 0.155 m, OpenCV YuNet face detector),
-   * person cut by the frame or only upper body visible: shoulder width (≈ 0.45 m),
-   * hand: hand length (≈ 0.19 m),
-   * pen, phone, remote ... (`_length_classes`): their length, i.e. the longest side of the box,
-   * other objects fully in the frame: typical height from `config/object_sizes.json`.
-   Objects cut by the frame edge get no distance rather than a wrong one. The last 5 values are median-filtered.
-3. **Distance between two targets**
-   * *plane*: `d = pixel_distance / pixels_per_meter` when a reference plane is calibrated (top-down scenes),
-   * *3D est.*: both centres are back-projected with their own depth, `X = (u − cx)·Z / f`, then the Euclidean distance.
-4. **Approach detection** – the slope of distance over time (last 15 samples). Faster than −0.15 m/s means
-   `APPROACHING`. For classes without a known size, the growth rate of the box area is used instead.
-5. **Logging** – every run writes `logs/<date_time>/`:
-   * `events.csv` – a line each time an object *starts* approaching (time, class, id, distance),
-   * `tracks.csv` – one summary line per object (class, approached or not, closest distance, when),
-   * `tracks.json` – the full path of every object (frame, time, x, y, distance),
-   * `paths/<class>_<id>.png` – the path drawn on the frame (green = start, red = end, star = closest point),
-   * `annotated.mp4` (with `--save-video`) and `last_frame.png`.
+<table>
+<tr>
+<td width="50%" valign="top">
 
-## Dashboard
+**🎯 Detection & tracking**
+- Open-vocabulary **YOLOE**: objects are defined by name in `config/classes.txt`, no training needed
+- About 135 everyday objects, shown under general names (receipt → *paper*, ticket → *card*)
+- **MediaPipe** hand detection, **YuNet** face detection
+- ByteTrack with re-linking: one row per object, even after short occlusions
 
-`dashboard.py` is a desktop dashboard (Qt / PySide6):
+</td>
+<td width="50%" valign="top">
 
-* **left** – the live camera view with boxes, trails and the distance between the two selected targets
-  (click a box to select it, right click to clear), with cards for objects in view, objects passed,
-  objects approaching now and the selected pair distance,
-* **right** – a table of every object that passed the camera: id, class, status (approaching / in view / left),
-  **seconds in view**, **minimum and maximum distance** to the camera and whether it approached,
-* **below it** – the list of approach events.
+**📏 Measurement**
+- Pinhole distance from face width, shoulder width, hand length or object size
+- 3D distance between two selected objects
+- Median-filtered values, no distance for objects cut by the frame edge
+- Focal length and reference-plane calibration
 
-Toolbar: choose the source (webcam 0/1 or a video file), Start / Stop, clear selection, snapshot, open the log folder.
-The same logs as `main.py` are written when you press Stop or close the window.
+</td>
+</tr>
+<tr>
+<td valign="top">
 
-```powershell
-python dashboard.py               # then press Start
-python dashboard.py --autostart   # opens the webcam immediately
-python dashboard.py --source data/demo_approach.mp4
+**🖥️ Dashboard**
+- Live camera view with boxes, trails and the selected pair
+- Table of every object: status, seconds in view, min / max distance
+- Approach events, snapshot, dark and light themes
+
+</td>
+<td valign="top">
+
+**🗂️ Logging**
+- `events.csv`, `tracks.csv`, `tracks.json` per session
+- A path image for every object
+- Optional annotated video
+
+</td>
+</tr>
+</table>
+
+## 🧠 How it works
+
+```mermaid
+flowchart LR
+    A[Webcam / video] --> B[YOLOE detection]
+    A --> C[MediaPipe hands]
+    B --> D[ByteTrack + re-linking]
+    C --> D
+    D --> E[Distance estimation<br/>face · body · size]
+    E --> F[Approach monitor]
+    F --> G[Dashboard]
+    F --> H[Session logs]
 ```
 
-## Setup (PyCharm, Windows)
+1. **Detection** – YOLOE detects the names in `config/classes.txt`. Synonyms are merged and non-objects
+   (rooms, body parts, clothes, tiny pattern boxes) are dropped via `config/label_map.json`.
+   Hands come from MediaPipe, so a hand is never reported as a random object.
+2. **Tracking** – ByteTrack (`config/tracker.yaml`) keeps an id per object. A new id near a lost object of the same class
+   is linked back to it, and a track that suddenly changes class is split into a new object.
+3. **Distance to camera** – pinhole model `Z = f · S / s` (`f` focal length in px, `S` real size in m, `s` size in px):
+
+   | Object | Reference size `S` |
+   |---|---|
+   | Person, face visible | face width ≈ 0.155 m (YuNet) |
+   | Person, partly visible | shoulder width ≈ 0.45 m |
+   | Hand | hand length ≈ 0.19 m |
+   | Pen, phone, card … | longest side (`_length_classes`) |
+   | Other objects | typical height from `config/object_sizes.json` |
+
+4. **Distance between two targets** – on a calibrated plane `d = pixels / pixels_per_meter`; otherwise both centres are
+   back-projected with their own depth (`X = (u − cx) · Z / f`) and the 3D Euclidean distance is used.
+5. **Approach detection** – slope of the smoothed distance over the last 15 samples. An event needs a real drop
+   (≥ 15 cm or 8 %), and the same object is not reported again within 5 s.
+
+The model is picked automatically: `yoloe-11m` on an NVIDIA GPU when it is fast enough, otherwise `yoloe-11s` on the CPU
+(laptop GPUs are often slower than the CPU on battery).
+
+## 🚀 Getting started
 
 ```powershell
 git clone https://github.com/tonuraydemir/distance-calculator.git
@@ -76,39 +133,44 @@ py -3.12 -m venv .venv
 .venv\Scripts\python -m pip install -r requirements.txt
 ```
 
-In PyCharm: **File → Open** the folder, then **Settings → Project → Python Interpreter → Add → Existing**
-and choose `.venv\Scripts\python.exe`. Ready-made run configurations are in `.run/`
-(they show up in the run menu at the top right):
+**PyCharm:** *File → Open* the folder, then *Settings → Project → Python Interpreter → Add → Existing* →
+`.venv\Scripts\python.exe`. Ready-made run configurations are in `.run/`:
 
-* **Dashboard (webcam)** – the desktop dashboard, starts the webcam at once,
-* **Make demo video** – builds `data/demo_approach.mp4` from the Ultralytics sample image (no camera needed),
-* **Distance Calculator (demo video)** – runs on that video and saves the annotated result,
-* **Distance Calculator (webcam)** – live from webcam 0,
-* **Calibrate focal (webcam)** – focal length calibration.
+| Run configuration | What it does |
+|---|---|
+| **Dashboard (webcam)** | Desktop dashboard, starts the webcam at once |
+| **Distance Calculator (webcam)** | OpenCV window version, live from webcam 0 |
+| **Make demo video** | Builds `data/demo_approach.mp4`, no camera needed |
+| **Distance Calculator (demo video)** | Runs on the demo video and saves the annotated result |
+| **Calibrate focal (webcam)** | Focal length calibration |
 
-Every script restarts itself with `.venv` if PyCharm starts it with another Python, so the
-run configurations work even when the project interpreter is not set. If the camera view stays grey
-with a camera icon, the laptop's privacy shutter is closed or another app (Teams, Zoom) is using the camera.
+> [!NOTE]
+> Model weights and the face / hand models are downloaded into the project folder on the first run.
+> Every script restarts itself with `.venv` if it is started with another Python.
+> For an NVIDIA GPU, install the CUDA build of PyTorch (see `requirements.txt`).
 
-The YOLO weights and the face / hand models (`models/`) are downloaded automatically on the first run.
-For an NVIDIA GPU, install the CUDA build of PyTorch (see `requirements.txt`).
-
-## Usage
+## 🕹️ Usage
 
 ```powershell
-python main.py                                   # webcam
+python dashboard.py --autostart                    # dashboard with the webcam
+python main.py                                     # OpenCV window, webcam
 python main.py --source data/my_video.mp4 --save-video
-python main.py --source data/my_video.mp4 --classes person car
-python main.py --source data/my_video.mp4 --select 3 7 --no-show
+python main.py --vocab anything                    # ~4,600 object names instead of the list
 ```
 
-Controls: **left click** a box to select it (two targets), **right click** or **c** to clear,
-**p** pause, **s** screenshot, **q / Esc** quit.
+| Action | Dashboard | OpenCV window |
+|---|---|---|
+| Select a target (two at most) | left click a box | left click a box |
+| Clear the selection | *Clear selection* / right click | right click or `c` |
+| Snapshot | *Snapshot* | `s` |
+| Pause / quit | *Stop* | `p` / `q`, `Esc` |
 
-### Calibration
+To teach it a new object, add its English name as a new line in `config/classes.txt`
+(and, for distance, its typical size in `config/object_sizes.json`).
 
-Without calibration, the focal length is estimated from a 65° horizontal field of view (typical webcam).
-For real measurements, calibrate:
+## 📐 Calibration
+
+Without calibration the focal length is estimated from a 65° horizontal field of view. For real measurements:
 
 ```powershell
 # focal length: an object of known height at a known distance, click its top and bottom
@@ -121,43 +183,60 @@ python calibrate.py show
 python calibrate.py reset
 ```
 
-## Tests
+## 📂 Output
 
-```powershell
-python -m unittest discover tests
-```
+Every session writes `logs/<date_time>/` (never committed):
 
-## Project structure
+| File | Content |
+|---|---|
+| `events.csv` | a line each time an object starts approaching (time, class, id, distance) |
+| `tracks.csv` | one line per object: seconds in view, closest / farthest distance, approached or not |
+| `tracks.json` | the full path of every object (frame, time, x, y, distance) |
+| `paths/<class>_<id>.png` | the path drawn on the frame (green start, red end, star at the closest point) |
+| `annotated.mp4` | annotated video (with `--save-video`) |
+
+## 🗺️ Project structure
 
 ```
 distance-calculator/
-├── dashboard.py               # desktop dashboard (PySide6)
-├── main.py                    # OpenCV window version
-├── calibrate.py               # calibration tool
+├── dashboard.py              # desktop dashboard (PySide6)
+├── main.py                   # OpenCV window version
+├── calibrate.py              # calibration tool
 ├── distance_calculator/
-│   ├── pipeline.py            # per-frame processing shared by main.py and dashboard.py
-│   ├── geometry.py            # pixel / pinhole / 3D distance maths
-│   ├── detector.py            # YOLO + ByteTrack wrapper
-│   ├── selection.py           # mouse selection of two targets
-│   ├── approach.py            # track history, approach detection, session logs
-│   ├── drawing.py             # overlays and path images
-│   └── config.py              # calibration.json / object_sizes.json
-├── config/                    # calibration.json, object_sizes.json
-├── tools/make_demo_video.py   # synthetic test video
-├── tests/                     # unit tests
-├── data/                      # your videos (not committed)
-└── logs/                      # run outputs (not committed)
+│   ├── pipeline.py           # per-frame processing shared by main.py and dashboard.py
+│   ├── detector.py           # YOLOE + ByteTrack, face detection, distance estimation
+│   ├── hands.py              # MediaPipe hand detection
+│   ├── approach.py           # track history, approach detection, session logs
+│   ├── geometry.py           # pixel / pinhole / 3D distance maths
+│   ├── selection.py          # mouse selection of two targets
+│   ├── drawing.py            # overlays and path images
+│   └── config.py             # configuration loading
+├── config/                   # classes, label map, object sizes, tracker, calibration
+├── tools/make_demo_video.py  # synthetic test video
+└── tests/                    # unit tests: python -m unittest discover tests
 ```
 
-## Limitations
+## ⚠️ Limitations
 
-* Distance to camera uses an *average* height per class; a child or a sitting person gives a larger distance.
-  Partly hidden objects (cut by the frame edge) look smaller, so they seem further away.
-* The plane scale is only valid on that plane and for a camera that looks roughly straight down at it.
-* Track ids can switch when objects cross each other; the selection then has to be redone.
+- Distances use **average** sizes. Objects whose size varies a lot (paper, books, cards) give only a rough distance.
+- Accuracy depends on calibration; without it the focal length is an estimate.
+- The plane scale is valid only on that plane, for a camera looking roughly straight down.
+- On a laptop CPU the dashboard runs at about 4 frames per second.
 
-## Team
+## 👥 Team
 
-* Taha Onur Aydemir
-* Oğuz Yavuz Birsen
-* Taylan Taşkın
+<table>
+  <tr>
+    <td align="center"><b>Taha Onur Aydemir</b></td>
+    <td align="center"><b>Oğuz Yavuz Birsen</b></td>
+    <td align="center"><b>Taylan Taşkın</b></td>
+  </tr>
+</table>
+
+<div align="center">
+
+<sub>CS414 Computer Vision · Term Project</sub>
+
+<img src="https://capsule-render.vercel.app/api?type=waving&color=0:2c5364,50:203a43,100:0f2027&height=90&section=footer" width="100%" alt=""/>
+
+</div>
